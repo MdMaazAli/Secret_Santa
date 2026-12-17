@@ -1,0 +1,22 @@
+# Dependencies
+node_modules/
+
+# Next.js build outputs
+.next/
+out/
+tsconfig.tsbuildinfo
+
+# AWS Amplify Gen 2 local outputs & CDK cache
+.amplify/
+amplify_outputs.json
+.aws/
+
+# Environment & local temp/caches
+.env*
+.tmp/
+.npm-cache/
+*.log
+
+# Local hackathon notes (kept out of public submission repo)
+HACKATHON_RULES.md
+BUILD_TRACKER.md

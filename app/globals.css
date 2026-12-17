@@ -1,0 +1,168 @@
+@import "tailwindcss";
+
+@theme {
+  --color-desk: #0D0F10;
+  --color-chassis: #191B1C;
+  --color-chassisDark: #121415;
+  --color-screen: #111314;
+  --color-panel: #1F2224;
+  --color-rim: #2E3336;
+  --color-cream: #F3EFE7;
+  --color-muted: #98A0A6;
+  --color-berry: #E36B74;
+  --color-berryHover: #CE5760;
+  --color-pine: #4ADE80;
+  --color-pineGlow: #6EE7A0;
+  --color-amber: #F5C469;
+  --color-warmFrame: #F2CC6B;
+  --font-display: var(--font-space-grotesk), system-ui, sans-serif;
+  --font-sans: var(--font-jakarta), system-ui, sans-serif;
+  --font-mono: var(--font-jetbrains-mono), ui-monospace, monospace;
+}
+
+body {
+  background-color: #0D0F10;
+  background-image:
+    radial-gradient(circle at 20% 20%, rgba(242, 204, 107, 0.08), transparent 45%),
+    radial-gradient(circle at 80% 30%, rgba(74, 222, 128, 0.06), transparent 45%),
+    radial-gradient(circle at 50% 90%, rgba(227, 107, 116, 0.07), transparent 50%);
+  color: #F3EFE7;
+}
+
+/* Matte dark floating desktop windows */
+.os-window {
+  background: rgba(24, 26, 27, 0.94);
+  border: 1px solid #2E3336;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.06),
+    0 24px 60px rgba(0, 0, 0, 0.65);
+}
+
+/* Warm cozy golden frame inside left player window */
+.cozy-player-frame {
+  background: linear-gradient(155deg, #1F2421 0%, #151817 100%);
+  border: 3px solid #F2CC6B;
+  box-shadow: 0 8px 24px rgba(0, 0, 0, 0.45);
+}
+
+/* Frosted floating dock */
+.os-dock {
+  background: rgba(28, 31, 33, 0.82);
+  border: 1px solid rgba(255, 255, 255, 0.12);
+  backdrop-filter: blur(14px);
+  box-shadow: 0 16px 40px rgba(0, 0, 0, 0.6);
+}
+
+/* Tactile hardware buttons */
+.hw-key {
+  background: linear-gradient(180deg, #2B2F31 0%, #1E2123 100%);
+  border: 1px solid #3A4044;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.1),
+    0 2px 0 #0B0C0D;
+  transition: transform 80ms ease, box-shadow 80ms ease, border-color 150ms ease;
+}
+
+.hw-key:active {
+  transform: translateY(1px);
+  box-shadow: 0 1px 0 #0B0C0D;
+}
+
+.hw-key-berry {
+  background: linear-gradient(180deg, #EA757E 0%, #C9525B 100%);
+  border: 1px solid #F2989F;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.25),
+    0 2px 0 #6E272D;
+  transition: transform 80ms ease, box-shadow 80ms ease;
+}
+
+.hw-key-berry:active {
+  transform: translateY(1px);
+  box-shadow: 0 1px 0 #6E272D;
+}
+
+.hw-key-pine {
+  background: linear-gradient(180deg, #3BB672 0%, #24844F 100%);
+  border: 1px solid #60D394;
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.24),
+    0 2px 0 #12482A;
+  transition: transform 80ms ease, box-shadow 80ms ease;
+}
+
+.hw-key-pine:active {
+  transform: translateY(1px);
+  box-shadow: 0 1px 0 #12482A;
+}
+
+/* Status LEDs */
+.led-green {
+  background-color: #4ADE80;
+  box-shadow: 0 0 8px rgba(74, 222, 128, 0.7);
+}
+
+.led-amber {
+  background-color: #F5C469;
+  box-shadow: 0 0 8px rgba(245, 196, 105, 0.65);
+}
+
+.led-berry {
+  background-color: #E36B74;
+  box-shadow: 0 0 8px rgba(227, 107, 116, 0.7);
+}
+
+@keyframes slideUp {
+  0% {
+    opacity: 0;
+    transform: translateY(10px);
+  }
+  100% {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+
+.animate-slide-up {
+  animation: slideUp 0.3s cubic-bezier(0.16, 1, 0.3, 1) forwards;
+}
+
+@keyframes sealPress {
+  0% { transform: scale(1); opacity: 1; }
+  50% { transform: scale(0.92); opacity: 0.9; }
+  100% { transform: scale(1.12); opacity: 0; }
+}
+
+.seal-breaking {
+  animation: sealPress 0.35s ease forwards;
+}
+
+/* Stylized minimal inner window scrollbars */
+.cozy-scroll {
+  scrollbar-width: thin;
+  scrollbar-color: rgba(152, 160, 166, 0.35) transparent;
+}
+
+.cozy-scroll::-webkit-scrollbar {
+  width: 6px;
+  height: 6px;
+}
+
+.cozy-scroll::-webkit-scrollbar-track {
+  background: transparent;
+  margin: 6px 0;
+}
+
+.cozy-scroll::-webkit-scrollbar-thumb {
+  background: rgba(152, 160, 166, 0.28);
+  border-radius: 9999px;
+  border: 1px solid transparent;
+}
+
+.cozy-scroll::-webkit-scrollbar-thumb:hover {
+  background: rgba(242, 204, 107, 0.6);
+}
+
+.cozy-scroll::-webkit-scrollbar-corner {
+  background: transparent;
+}
