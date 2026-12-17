@@ -33,10 +33,22 @@ export const metadata: Metadata = {
 
 function loadAmplifyOutputs(): Record<string, unknown> | null {
   try {
-    const filePath = path.join(process.cwd(), 'amplify_outputs.json');
-    if (!fs.existsSync(filePath)) return null;
-    const raw = fs.readFileSync(filePath, 'utf-8');
-    return JSON.parse(raw) as Record<string, unknown>;
+    const rawEnv = process.env.AMPLIFY_OUTPUTS_JSON || process.env.NEXT_PUBLIC_AMPLIFY_OUTPUTS_JSON;
+    if (rawEnv) {
+      const parsed = JSON.parse(rawEnv) as Record<string, unknown>;
+      if (parsed && Object.keys(parsed).length > 0) return parsed;
+    }
+    const candidates = [
+      path.join(process.cwd(), 'amplify_outputs.json'),
+      path.join(process.cwd(), '.next', 'amplify_outputs.json'),
+    ];
+    for (const filePath of candidates) {
+      if (fs.existsSync(/*turbopackIgnore: true*/ filePath)) {
+        const raw = fs.readFileSync(/*turbopackIgnore: true*/ filePath, 'utf-8');
+        return JSON.parse(raw) as Record<string, unknown>;
+      }
+    }
+    return null;
   } catch {
     return null;
   }

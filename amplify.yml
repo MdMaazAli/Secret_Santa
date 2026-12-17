@@ -10,6 +10,7 @@ frontend:
     build:
       commands:
         - npm run build
+        - if [ -f amplify_outputs.json ]; then cp -f amplify_outputs.json .next/amplify_outputs.json; fi
   artifacts:
     baseDirectory: .next
     files:
