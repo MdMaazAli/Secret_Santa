@@ -1,7 +1,10 @@
 'use client';
 
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
+/* Previous Link import kept commented out for fallback reference:
 import Link from 'next/link';
+*/
+import { PublicLandingPage } from './landing/PublicLandingPage';
 import { fetchUserAttributes, getCurrentUser, signOut } from 'aws-amplify/auth';
 import { useAmplifyRuntime } from '@/app/providers';
 import { getAmplifyClient, getAmplifyErrorMessage } from '@/lib/amplify-client';
@@ -164,6 +167,21 @@ export function SecretSantaApp() {
   const [resetModalOpen, setResetModalOpen] = useState(false);
 
   const isDemoMode = !hasAmplifyOutputs || forceDemoMode;
+
+  const refreshAuthSession = useCallback(async () => {
+    if (!hasAmplifyOutputs) return;
+    try {
+      const user = await getCurrentUser();
+      const attrs = await fetchUserAttributes().catch(() => ({} as Record<string, string>));
+      setCognitoSub(user.userId);
+      setCognitoEmail(attrs.email ?? user.signInDetails?.loginId ?? '');
+      setForceDemoMode(false);
+    } catch {
+      setCognitoSub(null);
+    } finally {
+      setAuthChecked(true);
+    }
+  }, [hasAmplifyOutputs]);
 
   useEffect(() => {
     if (!hasAmplifyOutputs) return;
@@ -869,6 +887,7 @@ export function SecretSantaApp() {
     );
   }
 
+  /* Previous minimal non-login gate kept commented out:
   if (hasAmplifyOutputs && !cognitoSub && !forceDemoMode) {
     return (
       <main className="min-h-screen flex items-center justify-center p-4">
@@ -894,6 +913,17 @@ export function SecretSantaApp() {
           </div>
         </div>
       </main>
+    );
+  }
+  */
+
+  if (!cognitoSub && !forceDemoMode) {
+    return (
+      <PublicLandingPage
+        hasAmplifyOutputs={hasAmplifyOutputs}
+        onEnterSandbox={() => setForceDemoMode(true)}
+        onAuthSuccess={refreshAuthSession}
+      />
     );
   }
 
@@ -958,6 +988,7 @@ export function SecretSantaApp() {
       ) : group ? (
         <>
           <main className="flex-1 min-h-0 max-w-[1380px] w-full mx-auto px-3 sm:px-6 pt-3 pb-4 lg:pb-16 flex flex-col gap-3">
+            {/* Previous sandbox-only banner kept commented out:
             {hasAmplifyOutputs && forceDemoMode && (
               <div className="shrink-0 rounded-xl border border-amber/40 bg-amber/10 px-3.5 py-2 text-xs text-cream flex flex-wrap items-center justify-between gap-2">
                 <span>Previewing in Local Sandbox.</span>
@@ -967,6 +998,19 @@ export function SecretSantaApp() {
                   className="font-mono text-xs underline text-pineGlow"
                 >
                   Switch to Live Account
+                </button>
+              </div>
+            )}
+            */}
+            {forceDemoMode && (
+              <div className="shrink-0 rounded-xl border border-amber/40 bg-amber/10 px-3.5 py-2 text-xs text-cream flex flex-wrap items-center justify-between gap-2">
+                <span>Previewing in Local Sandbox.</span>
+                <button
+                  type="button"
+                  onClick={() => setForceDemoMode(false)}
+                  className="font-mono text-xs underline text-pineGlow"
+                >
+                  {hasAmplifyOutputs ? 'Switch to Live Account' : 'Back to Landing Page'}
                 </button>
               </div>
             )}
