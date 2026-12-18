@@ -10,8 +10,11 @@ import type {
   MatchDetailsView,
   MemberSecretView,
   MemberView,
+  QaMessageKind,
+  QaMessageMeta,
   QaMessageView,
   QaPerspective,
+  SantaVibeId,
   WishlistItemView,
 } from './types';
 
@@ -38,6 +41,7 @@ export interface DemoState {
   wishlists: WishlistItemView[];
   assignments: DemoAssignment[];
   qaMessages: DemoQaMessage[];
+  bluffSecrets: Record<string, number>;
   currentUserId: string;
 }
 
@@ -67,6 +71,11 @@ export function createInitialDemoState(): DemoState {
       role: 'HOST',
       isActive: true,
       wishlistCount: 2,
+      icebreakers: {
+        snack_vibe: 'Chai & coffee only',
+        gift_style: 'Desk toy / tech',
+        hard_no: 'No mugs please',
+      },
     },
     {
       id: 'm-priya',
@@ -78,6 +87,11 @@ export function createInitialDemoState(): DemoState {
       role: 'MEMBER',
       isActive: true,
       wishlistCount: 2,
+      icebreakers: {
+        snack_vibe: 'Spicy & crunchy',
+        gift_style: 'Cozy wearable',
+        sunday_vibe: 'Filter coffee, rain, jazz',
+      },
     },
     {
       id: 'm-rohan',
@@ -89,6 +103,11 @@ export function createInitialDemoState(): DemoState {
       role: 'MEMBER',
       isActive: true,
       wishlistCount: 2,
+      icebreakers: {
+        snack_vibe: 'Savory / salty',
+        gift_style: 'Desk toy / tech',
+        color_palette: 'Matte black',
+      },
     },
     {
       id: 'm-ananya',
@@ -100,6 +119,11 @@ export function createInitialDemoState(): DemoState {
       role: 'MEMBER',
       isActive: true,
       wishlistCount: 1,
+      icebreakers: {
+        snack_vibe: 'Sweet tooth',
+        hard_no: 'No scented candles',
+        worst_gift: 'A 2019 calendar in 2023',
+      },
     },
     {
       id: 'm-kabir',
@@ -111,6 +135,11 @@ export function createInitialDemoState(): DemoState {
       role: 'MEMBER',
       isActive: true,
       wishlistCount: 1,
+      icebreakers: {
+        snack_vibe: 'Spicy & crunchy',
+        gift_style: 'Surprise me!',
+        color_palette: 'Forest green',
+      },
     },
     {
       id: 'm-meera',
@@ -122,6 +151,11 @@ export function createInitialDemoState(): DemoState {
       role: 'MEMBER',
       isActive: true,
       wishlistCount: 1,
+      icebreakers: {
+        snack_vibe: 'Sweet tooth',
+        gift_style: 'Cozy wearable',
+        sunday_vibe: 'Books, matcha, fairy lights',
+      },
     },
   ];
 
@@ -261,6 +295,7 @@ export function createInitialDemoState(): DemoState {
     wishlists,
     assignments: [],
     qaMessages: [],
+    bluffSecrets: {},
     currentUserId: 'user-aarav',
   };
 }
@@ -416,7 +451,12 @@ export function getDemoMatchDetails(state: DemoState): MatchDetailsView | null {
 export function appendDemoQaMessage(
   state: DemoState,
   perspective: QaPerspective,
-  body: string
+  body: string,
+  options?: {
+    kind?: QaMessageKind;
+    vibeTag?: SantaVibeId;
+    meta?: QaMessageMeta | null;
+  }
 ): DemoState {
   const currentMember = state.members.find((m) => m.userId === state.currentUserId);
   if (!currentMember) return state;
@@ -439,6 +479,22 @@ export function appendDemoQaMessage(
 
   if (!peerUserId) return state;
   const stamp = Date.now();
+  const kind: QaMessageKind = options?.kind ?? 'TEXT';
+  const vibeTag: SantaVibeId = options?.vibeTag ?? 'CLASSIC';
+  const pairKey = kind === 'BLUFF' ? `pair-${stamp}` : null;
+
+  const nextBluffSecrets = { ...state.bluffSecrets };
+  let myMeta: QaMessageMeta | null = options?.meta ?? null;
+  let theirMeta: QaMessageMeta | null = options?.meta ?? null;
+
+  if (kind === 'BLUFF' && options?.meta?.options && typeof options.meta.lieIndex === 'number') {
+    if (pairKey) nextBluffSecrets[pairKey] = options.meta.lieIndex;
+    myMeta = { options: options.meta.options, lieIndex: options.meta.lieIndex };
+    theirMeta = { options: options.meta.options };
+  } else if (kind === 'CLUE') {
+    myMeta = { wrapped: false, revealed: true };
+    theirMeta = { wrapped: true, revealed: false };
+  }
 
   const mine: DemoQaMessage = {
     id: `qa-me-${stamp}`,
@@ -446,6 +502,10 @@ export function appendDemoQaMessage(
     viewerUserId: state.currentUserId,
     perspective,
     senderRole: 'ME',
+    kind,
+    vibeTag,
+    pairKey,
+    meta: myMeta,
     body,
     isRead: true,
     isArchived: false,
@@ -457,6 +517,10 @@ export function appendDemoQaMessage(
     viewerUserId: peerUserId,
     perspective: peerPerspective,
     senderRole: peerRole,
+    kind,
+    vibeTag,
+    pairKey,
+    meta: theirMeta,
     body,
     isRead: false,
     isArchived: false,
@@ -464,6 +528,40 @@ export function appendDemoQaMessage(
 
   return {
     ...state,
+    bluffSecrets: nextBluffSecrets,
     qaMessages: [...state.qaMessages, mine, theirs],
+  };
+}
+
+export function guessDemoQaBluff(
+  state: DemoState,
+  messageId: string,
+  guessedIndex: number
+): { nextState: DemoState; wasCorrect: boolean } {
+  const target = state.qaMessages.find((m) => m.id === messageId);
+  if (!target || !target.pairKey) {
+    return { nextState: state, wasCorrect: false };
+  }
+  const lieIndex = state.bluffSecrets[target.pairKey];
+  if (typeof lieIndex !== 'number') {
+    return { nextState: state, wasCorrect: false };
+  }
+  const wasCorrect = guessedIndex === lieIndex;
+  const qaMessages = state.qaMessages.map((m) => {
+    if (m.pairKey !== target.pairKey) return m;
+    return {
+      ...m,
+      isRead: m.id === messageId ? true : m.isRead,
+      meta: {
+        ...(m.meta ?? {}),
+        lieIndex,
+        guessedIndex,
+        wasCorrect,
+      },
+    };
+  });
+  return {
+    nextState: { ...state, qaMessages },
+    wasCorrect,
   };
 }

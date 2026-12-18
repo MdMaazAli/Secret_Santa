@@ -6,12 +6,16 @@ import { PixelAvatar } from '../hardware/PixelAvatar';
 import { WishlistTab } from '../tabs/WishlistTab';
 import { QaTab } from '../tabs/QaTab';
 import { AwsArchitectureTab } from '../tabs/AwsArchitectureTab';
+import { getDailyIcebreakerIndex, ICEBREAKER_PROMPTS } from '@/lib/game-prompts';
 import type {
   ExclusionView,
   GroupView,
   MemberView,
+  QaMessageKind,
+  QaMessageMeta,
   QaMessageView,
   QaPerspective,
+  SantaVibeId,
   TabId,
   WishlistItemView,
 } from '@/lib/types';
@@ -37,7 +41,18 @@ interface RightFilesWindowProps {
   }) => Promise<void>;
   onDeleteExclusion: (id: string) => Promise<void>;
   onRepairDropout: (droppedMemberId: string, force?: boolean) => Promise<void>;
-  onSendQa: (perspective: QaPerspective, body: string) => Promise<void>;
+  onSendQa: (
+    perspective: QaPerspective,
+    body: string,
+    options?: {
+      kind?: QaMessageKind;
+      vibeTag?: SantaVibeId;
+      meta?: QaMessageMeta | null;
+    }
+  ) => Promise<void>;
+  onGuessBluff: (messageId: string, guessedIndex: number) => Promise<void>;
+  onRevealClue: (messageId: string) => Promise<void>;
+  onSaveIcebreaker: (promptId: string, answer: string) => Promise<void>;
   onMarkThreadRead: (perspective: QaPerspective) => Promise<void>;
 }
 
@@ -66,6 +81,9 @@ export function RightFilesWindow({
   onDeleteExclusion,
   onRepairDropout,
   onSendQa,
+  onGuessBluff,
+  onRevealClue,
+  onSaveIcebreaker,
   onMarkThreadRead,
 }: RightFilesWindowProps) {
   const { showToast } = useAmbient();
@@ -73,10 +91,19 @@ export function RightFilesWindow({
 
   const [selectedMemberId, setSelectedMemberId] = useState<string | null>(null);
   const [shippedOverrideMember, setShippedOverrideMember] = useState<MemberView | null>(null);
+  const [promptIndex, setPromptIndex] = useState(() => getDailyIcebreakerIndex());
+  const [icebreakerDraft, setIcebreakerDraft] = useState('');
   const [exFrom, setExFrom] = useState('');
   const [exTo, setExTo] = useState('');
   const [exDirected, setExDirected] = useState(false);
   const [exReason, setExReason] = useState('Couple');
+
+  const activePrompt = ICEBREAKER_PROMPTS[promptIndex] ?? ICEBREAKER_PROMPTS[0];
+  const myPromptAnswer = currentMember?.icebreakers?.[activePrompt.id] ?? '';
+  const answeredCount = useMemo(
+    () => members.filter((m) => Boolean(m.icebreakers?.[activePrompt.id])).length,
+    [members, activePrompt.id]
+  );
 
   const activeMembers = useMemo(() => members.filter((m) => m.isActive), [members]);
   const selectedMember = useMemo(
@@ -174,11 +201,109 @@ export function RightFilesWindow({
       <div className="flex-1 min-h-0 overflow-y-auto cozy-scroll p-4 sm:p-5 flex flex-col justify-between gap-4">
         {activeTab === 'lobby' && (
           <>
+            {/* Daily Icebreaker / Group Poll Card */}
+            <div className="rounded-xl border border-amber/35 bg-[#191B18] p-3.5 space-y-2.5">
+              <div className="flex items-center justify-between gap-2">
+                <div className="flex items-center gap-2 min-w-0">
+                  <span className="px-2 py-0.5 rounded bg-amber/15 border border-amber/40 font-mono text-[10px] text-amber shrink-0">
+                    ICEBREAKER {promptIndex + 1}/{ICEBREAKER_PROMPTS.length}
+                  </span>
+                  <span className="font-mono text-[10px] text-muted truncate">
+                    {answeredCount}/{members.length} answered
+                  </span>
+                </div>
+                <div className="flex items-center gap-1 shrink-0">
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPromptIndex(
+                        (i) => (i - 1 + ICEBREAKER_PROMPTS.length) % ICEBREAKER_PROMPTS.length
+                      );
+                      setIcebreakerDraft('');
+                    }}
+                    className="px-2 py-0.5 rounded hw-key font-mono text-[10px] text-muted hover:text-cream"
+                    aria-label="Previous prompt"
+                  >
+                    ‹
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setPromptIndex((i) => (i + 1) % ICEBREAKER_PROMPTS.length);
+                      setIcebreakerDraft('');
+                    }}
+                    className="px-2 py-0.5 rounded hw-key font-mono text-[10px] text-muted hover:text-cream"
+                    aria-label="Next prompt"
+                  >
+                    ›
+                  </button>
+                </div>
+              </div>
+
+              <p className="font-display text-sm font-semibold text-cream">
+                {activePrompt.question}
+              </p>
+
+              {activePrompt.quickOptions && (
+                <div className="flex flex-wrap gap-1.5">
+                  {activePrompt.quickOptions.map((opt) => {
+                    const selected = myPromptAnswer === opt;
+                    return (
+                      <button
+                        key={opt}
+                        type="button"
+                        onClick={() => {
+                          setIcebreakerDraft('');
+                          void onSaveIcebreaker(activePrompt.id, opt);
+                        }}
+                        className={`px-2.5 py-1 rounded-lg font-mono text-[11px] transition-colors ${
+                          selected
+                            ? 'hw-key-pine text-white font-semibold'
+                            : 'hw-key text-muted hover:text-cream'
+                        }`}
+                      >
+                        {opt}
+                      </button>
+                    );
+                  })}
+                </div>
+              )}
+
+              <form
+                onSubmit={async (e) => {
+                  e.preventDefault();
+                  const val = icebreakerDraft.trim();
+                  if (!val) return;
+                  await onSaveIcebreaker(activePrompt.id, val);
+                  setIcebreakerDraft('');
+                }}
+                className="flex gap-2"
+              >
+                <input
+                  type="text"
+                  maxLength={120}
+                  value={icebreakerDraft}
+                  onChange={(e) => setIcebreakerDraft(e.target.value)}
+                  placeholder={
+                    myPromptAnswer ? `Your answer: "${myPromptAnswer}"` : activePrompt.placeholder
+                  }
+                  className="flex-1 px-3 py-1.5 rounded-xl bg-screen border border-rim text-xs text-cream"
+                />
+                <button
+                  type="submit"
+                  className="px-3 py-1.5 rounded-xl hw-key-berry text-white font-mono text-[11px] font-semibold"
+                >
+                  SAVE
+                </button>
+              </form>
+            </div>
+
             {/* 3x3 / 3x2 Square Folder Tile Grid (matching reference file manager) */}
             <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
               {members.map((m) => {
                 const isSelected = selectedMemberId === m.id;
                 const isMe = m.userId === currentMember?.userId;
+                const promptAns = m.icebreakers?.[activePrompt.id];
                 return (
                   <button
                     key={m.id}
@@ -208,6 +333,11 @@ export function RightFilesWindow({
                           HOST
                         </span>
                       )}
+                      {promptAns && (
+                        <span className="absolute bottom-1.5 right-1.5 px-1.5 py-0.5 rounded bg-pine/25 border border-pine/50 font-mono text-[9px] text-pineGlow max-w-[68%] truncate">
+                          {promptAns}
+                        </span>
+                      )}
                     </div>
 
                     <div className="w-full min-w-0">
@@ -224,41 +354,66 @@ export function RightFilesWindow({
               })}
             </div>
 
-            {/* Selected Friend Action Bar */}
+            {/* Selected Friend Action Bar + Icebreaker Clues */}
             {selectedMember && (
-              <div className="rounded-xl border border-rim bg-panel px-3.5 py-2.5 flex flex-wrap items-center justify-between gap-2 text-xs">
-                <div className="flex items-center gap-2 min-w-0">
-                  <span className="font-semibold text-cream">{selectedMember.displayName}</span>
-                  <span className="text-muted">· {selectedMember.city}</span>
-                  {selectedMember.householdTag && (
-                    <span className="px-2 py-0.5 rounded bg-screen font-mono text-[10px] text-muted">
-                      {selectedMember.householdTag}
+              <div className="rounded-xl border border-rim bg-panel px-3.5 py-3 space-y-2.5 text-xs">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 min-w-0">
+                    <span className="font-semibold text-cream">{selectedMember.displayName}</span>
+                    <span className="text-muted">· {selectedMember.city}</span>
+                    {selectedMember.householdTag && (
+                      <span className="px-2 py-0.5 rounded bg-screen font-mono text-[10px] text-muted">
+                        {selectedMember.householdTag}
+                      </span>
+                    )}
+                  </div>
+
+                  {isHost &&
+                  group.status === 'DRAWN' &&
+                  selectedMember.isActive &&
+                  activeMembers.length > 2 ? (
+                    <button
+                      type="button"
+                      disabled={busyAction !== null}
+                      onClick={() => handleDropoutClick(selectedMember)}
+                      className="px-3 py-1 rounded-lg hw-key text-berry font-mono text-[11px] font-semibold"
+                    >
+                      {busyAction === `repair:${selectedMember.id}`
+                        ? 'Fixing…'
+                        : 'Mark Dropped Out'}
+                    </button>
+                  ) : (
+                    <span className="font-mono text-[10px] text-muted">
+                      {!selectedMember.isActive
+                        ? 'Dropped out'
+                        : group.status === 'DRAWN'
+                          ? 'Matched (hidden)'
+                          : 'Ready'}
                     </span>
                   )}
                 </div>
 
-                {isHost &&
-                group.status === 'DRAWN' &&
-                selectedMember.isActive &&
-                activeMembers.length > 2 ? (
-                  <button
-                    type="button"
-                    disabled={busyAction !== null}
-                    onClick={() => handleDropoutClick(selectedMember)}
-                    className="px-3 py-1 rounded-lg hw-key text-berry font-mono text-[11px] font-semibold"
-                  >
-                    {busyAction === `repair:${selectedMember.id}`
-                      ? 'Fixing…'
-                      : 'Mark Dropped Out'}
-                  </button>
+                {selectedMember.icebreakers &&
+                Object.keys(selectedMember.icebreakers).length > 0 ? (
+                  <div className="pt-2 border-t border-rim/70 flex flex-wrap gap-1.5">
+                    {ICEBREAKER_PROMPTS.map((p) => {
+                      const ans = selectedMember.icebreakers?.[p.id];
+                      if (!ans) return null;
+                      return (
+                        <span
+                          key={p.id}
+                          className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-lg bg-screen border border-rim text-[11px]"
+                        >
+                          <span className="font-mono text-[10px] text-amber">{p.shortLabel}:</span>
+                          <span className="text-cream">{ans}</span>
+                        </span>
+                      );
+                    })}
+                  </div>
                 ) : (
-                  <span className="font-mono text-[10px] text-muted">
-                    {!selectedMember.isActive
-                      ? 'Dropped out'
-                      : group.status === 'DRAWN'
-                        ? 'Matched (hidden)'
-                        : 'Ready'}
-                  </span>
+                  <p className="text-[11px] text-muted pt-1.5 border-t border-rim/70">
+                    No icebreakers answered yet.
+                  </p>
                 )}
               </div>
             )}
@@ -412,7 +567,10 @@ export function RightFilesWindow({
             groupStatus={group.status}
             messages={qaMessages}
             sending={busyAction === 'sendQa'}
+            busyAction={busyAction}
             onSendMessage={onSendQa}
+            onGuessBluff={onGuessBluff}
+            onRevealClue={onRevealClue}
             onMarkThreadRead={onMarkThreadRead}
           />
         )}

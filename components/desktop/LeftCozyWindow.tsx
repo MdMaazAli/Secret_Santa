@@ -3,6 +3,7 @@
 import React, { useState } from 'react';
 import { useAmbient } from '../layout/AmbientCanvases';
 import { PixelAvatar } from '../hardware/PixelAvatar';
+import { ICEBREAKER_PROMPTS } from '@/lib/game-prompts';
 import type { GiftStatus, GroupView, MatchDetailsView, MemberView } from '@/lib/types';
 
 interface LeftCozyWindowProps {
@@ -10,6 +11,7 @@ interface LeftCozyWindowProps {
   activeCount: number;
   currentMember: MemberView | null;
   match: MatchDetailsView | null;
+  matchedMember?: MemberView | null;
   loadingMatch: boolean;
   busyAction: string | null;
   onRunDraw: () => Promise<void>;
@@ -37,6 +39,7 @@ export function LeftCozyWindow({
   activeCount,
   currentMember,
   match,
+  matchedMember,
   loadingMatch,
   busyAction,
   onRunDraw,
@@ -351,6 +354,29 @@ export function LeftCozyWindow({
                   </div>
                 )}
               </div>
+
+              {/* Recipient's Icebreaker Clues */}
+              {matchedMember?.icebreakers &&
+                Object.keys(matchedMember.icebreakers).length > 0 && (
+                  <div className="space-y-1.5">
+                    <span className="font-mono text-[10px] text-muted block">THEIR VIBE CLUES</span>
+                    <div className="flex flex-wrap gap-1.5">
+                      {ICEBREAKER_PROMPTS.map((p) => {
+                        const ans = matchedMember.icebreakers?.[p.id];
+                        if (!ans) return null;
+                        return (
+                          <span
+                            key={p.id}
+                            className="inline-flex items-center gap-1 px-2 py-1 rounded-lg bg-screen/80 border border-rim text-[11px]"
+                          >
+                            <span className="font-mono text-[10px] text-amber">{p.shortLabel}:</span>
+                            <span className="text-cream">{ans}</span>
+                          </span>
+                        );
+                      })}
+                    </div>
+                  </div>
+                )}
 
               {/* Clickable Gift Status Pills */}
               <div className="grid grid-cols-4 gap-1.5">

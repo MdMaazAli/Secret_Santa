@@ -1,3 +1,4 @@
+import { randomUUID } from 'node:crypto';
 import type { AppSyncIdentityCognito } from 'aws-lambda';
 import { Amplify } from 'aws-amplify';
 import { generateClient } from 'aws-amplify/data';
@@ -584,9 +585,54 @@ export const handler = async (event: AmplifyFunctionEvent) => {
       const groupId = String(args.groupId ?? '');
       const perspective = String(args.perspective ?? '') as 'TO_RECIPIENT' | 'FROM_SANTA';
       const body = String(args.body ?? '').trim();
+      const rawKind = String(args.kind ?? 'TEXT');
+      const kind = (['TEXT', 'BLUFF', 'DARE', 'CLUE'].includes(rawKind) ? rawKind : 'TEXT') as
+        | 'TEXT'
+        | 'BLUFF'
+        | 'DARE'
+        | 'CLUE';
+      const rawVibe = args.vibeTag ? String(args.vibeTag).trim() : 'CLASSIC';
+      const vibeTag = ['CLASSIC', 'CHAOTIC_ELF', 'COZY_GRANDMA', 'PANIC_SANTA', 'DETECTIVE'].includes(
+        rawVibe
+      )
+        ? rawVibe
+        : 'CLASSIC';
+      const rawMeta = args.metaJson ? String(args.metaJson) : null;
 
       if (!body || body.length > 500) {
         throw new Error('INVALID_MESSAGE: Message must be 1–500 characters.');
+      }
+
+      let myMetaJson: string | null = null;
+      let targetMetaJson: string | null = null;
+      let pairKey: string | null = null;
+
+      if (kind === 'BLUFF') {
+        let parsed: { options?: unknown; lieIndex?: unknown } = {};
+        try {
+          parsed = rawMeta ? JSON.parse(rawMeta) : {};
+        } catch {
+          throw new Error('INVALID_BLUFF: Malformed bluff payload.');
+        }
+        const options = Array.isArray(parsed.options)
+          ? parsed.options.map((o) => String(o ?? '').trim()).filter(Boolean)
+          : [];
+        const lieIndex = Number(parsed.lieIndex);
+        if (options.length !== 3 || options.some((o) => o.length > 140)) {
+          throw new Error('INVALID_BLUFF: Provide 3 short statements (max 140 chars each).');
+        }
+        if (!Number.isInteger(lieIndex) || lieIndex < 0 || lieIndex > 2) {
+          throw new Error('INVALID_BLUFF: Pick which statement is the lie.');
+        }
+        pairKey = randomUUID();
+        myMetaJson = JSON.stringify({ options, lieIndex });
+        targetMetaJson = JSON.stringify({ options });
+      } else if (kind === 'CLUE') {
+        myMetaJson = JSON.stringify({ wrapped: false, revealed: true });
+        targetMetaJson = JSON.stringify({ wrapped: true, revealed: false });
+      } else if (rawMeta) {
+        myMetaJson = rawMeta;
+        targetMetaJson = rawMeta;
       }
 
       const members = await listAll((nextToken) =>
@@ -630,6 +676,10 @@ export const handler = async (event: AmplifyFunctionEvent) => {
         viewerUserId: callerSub,
         perspective,
         senderRole: 'ME',
+        kind,
+        vibeTag,
+        pairKey,
+        metaJson: myMetaJson,
         body,
         isRead: true,
         isArchived: false,
@@ -643,6 +693,10 @@ export const handler = async (event: AmplifyFunctionEvent) => {
         viewerUserId: targetUserId,
         perspective: targetPerspective,
         senderRole: targetSenderRole,
+        kind,
+        vibeTag,
+        pairKey,
+        metaJson: targetMetaJson,
         body,
         isRead: false,
         isArchived: false,
@@ -651,6 +705,85 @@ export const handler = async (event: AmplifyFunctionEvent) => {
       return {
         ok: true,
         messageId: myCopy.id,
+      };
+    }
+
+    case 'guessQaBluff': {
+      const messageId = String(args.messageId ?? '');
+      const guessedIndex = Number(args.guessedIndex);
+      if (!Number.isInteger(guessedIndex) || guessedIndex < 0 || guessedIndex > 2) {
+        throw new Error('INVALID_GUESS: Choose statement 1, 2, or 3.');
+      }
+
+      const { data: msg } = await client.models.QaMessage.get({ id: messageId });
+      if (!msg) throw new Error('MESSAGE_NOT_FOUND');
+      if (msg.viewerUserId !== callerSub) {
+        throw new Error('FORBIDDEN: Not your message.');
+      }
+      if (msg.kind !== 'BLUFF' || msg.senderRole === 'ME' || !msg.pairKey) {
+        throw new Error('INVALID_BLUFF_STATE: Only received bluff cards can be guessed.');
+      }
+
+      const currentMeta = msg.metaJson
+        ? (JSON.parse(msg.metaJson) as {
+            options?: string[];
+            lieIndex?: number;
+            guessedIndex?: number;
+            wasCorrect?: boolean;
+          })
+        : {};
+
+      if (typeof currentMeta.guessedIndex === 'number' && typeof currentMeta.lieIndex === 'number') {
+        return {
+          ok: true,
+          messageId: msg.id,
+          guessedIndex: currentMeta.guessedIndex,
+          lieIndex: currentMeta.lieIndex,
+          wasCorrect: Boolean(currentMeta.wasCorrect),
+        };
+      }
+
+      const siblings = await listAll((nextToken) =>
+        client.models.QaMessage.list({
+          filter: {
+            groupId: { eq: msg.groupId },
+            pairKey: { eq: msg.pairKey! },
+          },
+          nextToken,
+        })
+      );
+      const senderCopy = siblings.find((s) => s.id !== msg.id && s.senderRole === 'ME');
+      if (!senderCopy?.metaJson) {
+        throw new Error('BLUFF_ANSWER_MISSING: Could not verify bluff answer.');
+      }
+
+      const senderMeta = JSON.parse(senderCopy.metaJson) as {
+        options?: string[];
+        lieIndex?: number;
+      };
+      const lieIndex = Number(senderMeta.lieIndex);
+      const options = senderMeta.options ?? currentMeta.options ?? [];
+      const wasCorrect = guessedIndex === lieIndex;
+      const resolvedJson = JSON.stringify({ options, lieIndex, guessedIndex, wasCorrect });
+
+      await Promise.all([
+        client.models.QaMessage.update({
+          id: msg.id,
+          metaJson: resolvedJson,
+          isRead: true,
+        }),
+        client.models.QaMessage.update({
+          id: senderCopy.id,
+          metaJson: resolvedJson,
+        }),
+      ]);
+
+      return {
+        ok: true,
+        messageId: msg.id,
+        guessedIndex,
+        lieIndex,
+        wasCorrect,
       };
     }
 
