@@ -3,7 +3,23 @@ export type GroupStatus = 'OPEN' | 'DRAWN' | 'COMPLETED';
 export type MemberRole = 'HOST' | 'MEMBER';
 export type QaPerspective = 'TO_RECIPIENT' | 'FROM_SANTA';
 export type QaSenderRole = 'ME' | 'SANTA' | 'RECIPIENT';
+export type QaMessageKind = 'TEXT' | 'BLUFF' | 'DARE' | 'CLUE';
+export type SantaVibeId =
+  | 'CLASSIC'
+  | 'CHAOTIC_ELF'
+  | 'COZY_GRANDMA'
+  | 'PANIC_SANTA'
+  | 'DETECTIVE';
 export type TabId = 'lobby' | 'wishlist' | 'match' | 'qa' | 'aws';
+
+export interface QaMessageMeta {
+  options?: string[];
+  lieIndex?: number;
+  guessedIndex?: number;
+  wasCorrect?: boolean;
+  wrapped?: boolean;
+  revealed?: boolean;
+}
 
 export interface GroupView {
   id: string;
@@ -26,6 +42,7 @@ export interface MemberView {
   role: MemberRole;
   isActive: boolean;
   wishlistCount: number;
+  icebreakers?: Record<string, string>;
 }
 
 export interface ExclusionView {
@@ -76,6 +93,10 @@ export interface QaMessageView {
   groupId: string;
   perspective: QaPerspective;
   senderRole: QaSenderRole;
+  kind: QaMessageKind;
+  vibeTag?: SantaVibeId | null;
+  pairKey?: string | null;
+  meta?: QaMessageMeta | null;
   body: string;
   isRead: boolean;
   isArchived: boolean;

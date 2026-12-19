@@ -39,6 +39,7 @@ const schema = a
         role: a.enum(['HOST', 'MEMBER']),
         isActive: a.boolean().default(true),
         wishlistCount: a.integer().default(0),
+        icebreakersJson: a.string(),
       })
       .authorization((allow) => [
         allow.ownersDefinedIn('memberUserIds').identityClaim('sub').to(['read']),
@@ -114,6 +115,10 @@ const schema = a
         viewerUserId: a.string().required(),
         perspective: a.enum(['TO_RECIPIENT', 'FROM_SANTA']),
         senderRole: a.enum(['ME', 'SANTA', 'RECIPIENT']),
+        kind: a.enum(['TEXT', 'BLUFF', 'DARE', 'CLUE']),
+        vibeTag: a.string(),
+        pairKey: a.string(),
+        metaJson: a.string(),
         body: a.string().required(),
         isRead: a.boolean().default(false),
         isArchived: a.boolean().default(false),
@@ -175,6 +180,14 @@ const schema = a
     QaSendResult: a.customType({
       ok: a.boolean().required(),
       messageId: a.id().required(),
+    }),
+
+    QaBluffResult: a.customType({
+      ok: a.boolean().required(),
+      messageId: a.id().required(),
+      guessedIndex: a.integer().required(),
+      lieIndex: a.integer().required(),
+      wasCorrect: a.boolean().required(),
     }),
 
     // Custom Lambda-backed queries & mutations
@@ -260,8 +273,21 @@ const schema = a
         groupId: a.id().required(),
         perspective: a.enum(['TO_RECIPIENT', 'FROM_SANTA']),
         body: a.string().required(),
+        kind: a.enum(['TEXT', 'BLUFF', 'DARE', 'CLUE']),
+        vibeTag: a.string(),
+        metaJson: a.string(),
       })
       .returns(a.ref('QaSendResult'))
+      .authorization((allow) => [allow.authenticated()])
+      .handler(a.handler.function(santaEngine)),
+
+    guessQaBluff: a
+      .mutation()
+      .arguments({
+        messageId: a.id().required(),
+        guessedIndex: a.integer().required(),
+      })
+      .returns(a.ref('QaBluffResult'))
       .authorization((allow) => [allow.authenticated()])
       .handler(a.handler.function(santaEngine)),
   })
@@ -274,4 +300,5 @@ export const data = defineData({
   authorizationModes: {
     defaultAuthorizationMode: 'userPool',
   },
+
 });

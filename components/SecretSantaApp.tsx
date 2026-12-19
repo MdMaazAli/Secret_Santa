@@ -10,10 +10,12 @@ import {
   appendDemoQaMessage,
   createInitialDemoState,
   getDemoMatchDetails,
+  guessDemoQaBluff,
   repairDemoDropout,
   runDemoDraw,
   type DemoState,
 } from '@/lib/demo-data';
+import { parseIcebreakersJson, parseQaMetaJson } from '@/lib/game-prompts';
 import type {
   ExclusionView,
   GiftStatus,
@@ -21,8 +23,11 @@ import type {
   MatchDetailsView,
   MemberSecretView,
   MemberView,
+  QaMessageKind,
+  QaMessageMeta,
   QaMessageView,
   QaPerspective,
+  SantaVibeId,
   TabId,
   WishlistItemView,
 } from '@/lib/types';
@@ -69,6 +74,7 @@ function mapMemberItems(items: Schema['Member']['type'][]): MemberView[] {
     role: (m.role ?? 'MEMBER') as MemberView['role'],
     isActive: m.isActive ?? true,
     wishlistCount: m.wishlistCount ?? 0,
+    icebreakers: parseIcebreakersJson(m.icebreakersJson),
   }));
 }
 
@@ -126,6 +132,10 @@ function mapQaItems(
       groupId: q.groupId,
       perspective: (q.perspective ?? 'FROM_SANTA') as QaPerspective,
       senderRole: (q.senderRole ?? 'SANTA') as QaMessageView['senderRole'],
+      kind: (q.kind ?? 'TEXT') as QaMessageKind,
+      vibeTag: (q.vibeTag ?? 'CLASSIC') as SantaVibeId,
+      pairKey: q.pairKey ?? null,
+      meta: parseQaMetaJson(q.metaJson),
       body: q.body,
       isRead: q.isRead ?? false,
       isArchived: q.isArchived ?? false,
@@ -457,6 +467,11 @@ export function SecretSantaApp() {
     return liveMatch;
   }, [isDemoMode, demoState, liveMatch]);
 
+  const matchedMember = useMemo(() => {
+    if (!currentMatch) return null;
+    return members.find((m) => m.id === currentMatch.receiverMemberId) ?? null;
+  }, [currentMatch, members]);
+
   const qaUnreadCount = useMemo(
     () => myQaMessages.filter((m) => !m.isArchived && !m.isRead && m.senderRole !== 'ME').length,
     [myQaMessages]
@@ -575,6 +590,7 @@ export function SecretSantaApp() {
           members: s.members.map((m) => ({ ...m, isActive: true })),
           assignments: [],
           qaMessages: [],
+          bluffSecrets: {},
         }));
         showToast('Round reset.');
         return;
@@ -776,12 +792,29 @@ export function SecretSantaApp() {
     }
   };
 
-  const handleSendQa = async (perspective: QaPerspective, body: string) => {
+  const handleSendQa = async (
+    perspective: QaPerspective,
+    body: string,
+    options?: {
+      kind?: QaMessageKind;
+      vibeTag?: SantaVibeId;
+      meta?: QaMessageMeta | null;
+    }
+  ) => {
     setBusyAction('sendQa');
     try {
       if (isDemoMode) {
-        setDemoState((s) => appendDemoQaMessage(s, perspective, body));
-        showToast('Note sent!', 'success');
+        setDemoState((s) => appendDemoQaMessage(s, perspective, body, options));
+        showToast(
+          options?.kind === 'BLUFF'
+            ? '2 Truths & 1 Lie sent!'
+            : options?.kind === 'CLUE'
+              ? 'Secret clue dropped!'
+              : options?.kind === 'DARE'
+                ? 'Dare sent!'
+                : 'Note sent!',
+          'success'
+        );
         return;
       }
       if (!group) return;
@@ -790,14 +823,115 @@ export function SecretSantaApp() {
         groupId: group.id,
         perspective,
         body,
+        kind: options?.kind ?? 'TEXT',
+        vibeTag: options?.vibeTag ?? 'CLASSIC',
+        metaJson: options?.meta ? JSON.stringify(options.meta) : undefined,
       });
       if (errors?.length) throw new Error(getAmplifyErrorMessage({ errors }));
-      showToast('Note sent!', 'success');
+      showToast('Sent!', 'success');
       void refreshLiveGroupData(group.id);
     } catch (err) {
       showToast(getAmplifyErrorMessage(err, 'Failed to send'), 'error');
     } finally {
       setBusyAction(null);
+    }
+  };
+
+  const handleGuessBluff = async (messageId: string, guessedIndex: number) => {
+    setBusyAction(`bluff:${messageId}`);
+    try {
+      if (isDemoMode) {
+        const { nextState, wasCorrect } = guessDemoQaBluff(demoState, messageId, guessedIndex);
+        setDemoState(nextState);
+        showToast(
+          wasCorrect ? 'Nice catch — you spotted the lie!' : 'Fooled! That one was actually true.',
+          wasCorrect ? 'success' : undefined
+        );
+        return;
+      }
+      const client = getAmplifyClient();
+      const { data, errors } = await client.mutations.guessQaBluff({
+        messageId,
+        guessedIndex,
+      });
+      if (errors?.length || !data?.ok) {
+        throw new Error(getAmplifyErrorMessage({ errors }, 'Could not check bluff'));
+      }
+      showToast(
+        data.wasCorrect ? 'Nice catch — you spotted the lie!' : 'Fooled! That one was actually true.',
+        data.wasCorrect ? 'success' : undefined
+      );
+      if (group) void refreshLiveGroupData(group.id);
+    } catch (err) {
+      showToast(getAmplifyErrorMessage(err, 'Could not check bluff'), 'error');
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const handleRevealClue = async (messageId: string) => {
+    if (isDemoMode) {
+      setDemoState((s) => ({
+        ...s,
+        qaMessages: s.qaMessages.map((m) =>
+          m.id === messageId
+            ? { ...m, isRead: true, meta: { ...(m.meta ?? {}), revealed: true } }
+            : m
+        ),
+      }));
+      return;
+    }
+    const target = liveQa.find((m) => m.id === messageId);
+    const nextMeta = { ...(target?.meta ?? {}), revealed: true };
+    setLiveQa((prev) =>
+      prev.map((m) => (m.id === messageId ? { ...m, isRead: true, meta: nextMeta } : m))
+    );
+    try {
+      const client = getAmplifyClient();
+      await client.models.QaMessage.update({
+        id: messageId,
+        isRead: true,
+        metaJson: JSON.stringify(nextMeta),
+      });
+    } catch (err) {
+      console.warn('Could not persist clue reveal:', getAmplifyErrorMessage(err));
+    }
+  };
+
+  const handleSaveIcebreaker = async (promptId: string, answer: string) => {
+    if (!currentMember) return;
+    const trimmed = answer.trim();
+    if (!trimmed) return;
+    const nextIcebreakers = {
+      ...(currentMember.icebreakers ?? {}),
+      [promptId]: trimmed.slice(0, 120),
+    };
+
+    if (isDemoMode) {
+      setDemoState((s) => ({
+        ...s,
+        members: s.members.map((m) =>
+          m.id === currentMember.id ? { ...m, icebreakers: nextIcebreakers } : m
+        ),
+      }));
+      showToast('Icebreaker saved to your friend card!', 'success');
+      return;
+    }
+
+    try {
+      const client = getAmplifyClient();
+      const { errors } = await client.models.Member.update({
+        id: currentMember.id,
+        icebreakersJson: JSON.stringify(nextIcebreakers),
+      });
+      if (errors?.length) {
+        showToast(getAmplifyErrorMessage({ errors }), 'error');
+        return;
+      }
+      if (group) void refreshLiveGroupData(group.id);
+      showToast('Icebreaker saved to your friend card!', 'success');
+    } catch (err) {
+      showToast(getAmplifyErrorMessage(err, 'Could not save answer'), 'error');
     }
   };
 
@@ -1035,6 +1169,7 @@ export function SecretSantaApp() {
                 activeCount={activeCount}
                 currentMember={currentMember}
                 match={currentMatch}
+                matchedMember={matchedMember}
                 loadingMatch={loadingMatch}
                 busyAction={busyAction}
                 onRunDraw={handleRunDraw}
@@ -1062,6 +1197,9 @@ export function SecretSantaApp() {
                 onDeleteExclusion={handleDeleteExclusion}
                 onRepairDropout={handleRepairDropout}
                 onSendQa={handleSendQa}
+                onGuessBluff={handleGuessBluff}
+                onRevealClue={handleRevealClue}
+                onSaveIcebreaker={handleSaveIcebreaker}
                 onMarkThreadRead={handleMarkThreadRead}
               />
             </div>
