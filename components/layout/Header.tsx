@@ -5,15 +5,25 @@ import { useAmbient } from './AmbientCanvases';
 import { PixelAvatar } from '../hardware/PixelAvatar';
 import type { GroupView, MemberView, TabId } from '@/lib/types';
 
+export interface UserGroupSummary {
+  groupId: string;
+  groupName: string;
+  role: string;
+}
+
 interface HeaderProps {
   group: GroupView | null;
   currentMember: MemberView | null;
   currentEmail?: string;
   isDemoMode: boolean;
+  hasAmplifyOutputs?: boolean;
   activeTab: TabId;
   onSelectTab: (tab: TabId) => void;
   demoMembers?: MemberView[];
   onSwitchDemoUser?: (userId: string) => void;
+  liveGroups?: UserGroupSummary[];
+  onSwitchLiveGroup?: (groupId: string) => void;
+  onOpenJoinOrCreate?: (mode: 'create' | 'join') => void;
   onOpenSettings: () => void;
   onOpenInvite: () => void;
   onRequestSignOutOrReset: () => void;
@@ -32,10 +42,14 @@ export function Header({
   currentMember,
   currentEmail,
   isDemoMode,
+  hasAmplifyOutputs = false,
   activeTab,
   onSelectTab,
   demoMembers = [],
   onSwitchDemoUser,
+  liveGroups = [],
+  onSwitchLiveGroup,
+  onOpenJoinOrCreate,
   onOpenSettings,
   onOpenInvite,
   onRequestSignOutOrReset,
@@ -215,7 +229,47 @@ export function Header({
                   </div>
                 )}
 
+                {!isDemoMode && liveGroups.length > 1 && onSwitchLiveGroup && (
+                  <div className="px-3 py-2 border-b border-rim bg-screen/70">
+                    <p className="px-1 pb-1.5 text-[10px] font-mono uppercase tracking-wider text-muted">
+                      Your Groups
+                    </p>
+                    <div className="space-y-1 max-h-36 overflow-y-auto cozy-scroll pr-1">
+                      {liveGroups.map((lg) => (
+                        <button
+                          key={lg.groupId}
+                          type="button"
+                          onClick={() => {
+                            onSwitchLiveGroup(lg.groupId);
+                            setMenuOpen(false);
+                          }}
+                          className={`w-full text-left px-2.5 py-1.5 rounded-lg text-xs flex items-center justify-between transition-colors ${
+                            lg.groupId === group?.id
+                              ? 'bg-berry/20 text-berry font-semibold border border-berry/40'
+                              : 'text-cream hover:bg-panel'
+                          }`}
+                        >
+                          <span className="truncate">{lg.groupName}</span>
+                          <span className="text-[10px] font-mono opacity-75 ml-1">{lg.role}</span>
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
                 <div className="p-1.5 space-y-0.5 text-xs">
+                  {(!isDemoMode || hasAmplifyOutputs) && onOpenJoinOrCreate && (
+                    <button
+                      type="button"
+                      onClick={() => {
+                        setMenuOpen(false);
+                        onOpenJoinOrCreate('join');
+                      }}
+                      className="w-full text-left px-3 py-2 rounded-xl hover:bg-panel text-pineGlow font-medium"
+                    >
+                      Join / Create Group
+                    </button>
+                  )}
                   {currentMember && (
                     <button
                       type="button"

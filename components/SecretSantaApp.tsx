@@ -27,7 +27,7 @@ import type {
   WishlistItemView,
 } from '@/lib/types';
 import { useAmbient } from './layout/AmbientCanvases';
-import { Header } from './layout/Header';
+import { Header, type UserGroupSummary } from './layout/Header';
 import { FloatingDock } from './layout/NavBars';
 import { OnboardingGate } from './OnboardingGate';
 import { LeftCozyWindow } from './desktop/LeftCozyWindow';
@@ -146,6 +146,8 @@ export function SecretSantaApp() {
   const [forceDemoMode, setForceDemoMode] = useState(false);
 
   const [liveGroupId, setLiveGroupId] = useState<string | null>(null);
+  const [liveGroups, setLiveGroups] = useState<UserGroupSummary[]>([]);
+  const [groupGateMode, setGroupGateMode] = useState<'create' | 'join' | null>(null);
   const [liveGroup, setLiveGroup] = useState<GroupView | null>(null);
   const [liveMemberUserIds, setLiveMemberUserIds] = useState<string[]>([]);
   const [liveMembers, setLiveMembers] = useState<MemberView[]>([]);
@@ -186,20 +188,44 @@ export function SecretSantaApp() {
     };
   }, [hasAmplifyOutputs]);
 
+  const loadLiveMemberships = useCallback(async (userId: string) => {
+    const client = getAmplifyClient();
+    const { data, errors } = await client.models.Member.list({
+      filter: { userId: { eq: userId } },
+    });
+    if (errors?.length) {
+      console.warn('Member lookup warning:', getAmplifyErrorMessage({ errors }));
+    }
+    const items = data ?? [];
+    if (items.length === 0) {
+      setLiveGroups([]);
+      return [] as UserGroupSummary[];
+    }
+    const groupResults = await Promise.allSettled(
+      items.map((m) => client.models.Group.get({ id: m.groupId }))
+    );
+    const summaries: UserGroupSummary[] = items.map((m, idx) => {
+      const res = groupResults[idx];
+      const gName =
+        res.status === 'fulfilled' && res.value.data?.name ? res.value.data.name : 'Gift Exchange';
+      return {
+        groupId: m.groupId,
+        groupName: gName,
+        role: m.role ?? 'MEMBER',
+      };
+    });
+    setLiveGroups(summaries);
+    return summaries;
+  }, []);
+
   useEffect(() => {
     if (isDemoMode || !cognitoSub) return;
     let cancelled = false;
-    const client = getAmplifyClient();
     (async () => {
       try {
-        const { data, errors } = await client.models.Member.list({
-          filter: { userId: { eq: cognitoSub } },
-        });
-        if (errors?.length) {
-          console.warn('Member lookup warning:', getAmplifyErrorMessage({ errors }));
-        }
-        if (!cancelled && data?.[0]) {
-          setLiveGroupId(data[0].groupId);
+        const summaries = await loadLiveMemberships(cognitoSub);
+        if (!cancelled && summaries[0]) {
+          setLiveGroupId((prev) => prev ?? summaries[0].groupId);
         }
       } catch (err) {
         console.warn('Failed loading membership:', getAmplifyErrorMessage(err));
@@ -208,7 +234,7 @@ export function SecretSantaApp() {
     return () => {
       cancelled = true;
     };
-  }, [isDemoMode, cognitoSub]);
+  }, [isDemoMode, cognitoSub, loadLiveMemberships]);
 
   const refreshLiveMatch = useCallback(async (groupId: string) => {
     setLoadingMatch(true);
@@ -861,6 +887,17 @@ export function SecretSantaApp() {
     }
   };
 
+  const clearLiveGroupView = useCallback(() => {
+    setLiveGroup(null);
+    setLiveMemberUserIds([]);
+    setLiveMembers([]);
+    setLiveSecret(null);
+    setLiveExclusions([]);
+    setLiveWishlist([]);
+    setLiveQa([]);
+    setLiveMatch(null);
+  }, []);
+
   if (hasAmplifyOutputs && !authChecked) {
     return (
       <div className="min-h-screen flex items-center justify-center font-mono text-xs text-muted">
@@ -904,6 +941,7 @@ export function SecretSantaApp() {
         currentMember={currentMember}
         currentEmail={isDemoMode ? currentSecret?.email : cognitoEmail}
         isDemoMode={isDemoMode}
+        hasAmplifyOutputs={hasAmplifyOutputs}
         activeTab={activeTab}
         onSelectTab={setActiveTab}
         demoMembers={isDemoMode ? demoState.members : []}
@@ -912,14 +950,27 @@ export function SecretSantaApp() {
           const switched = demoState.members.find((m) => m.userId === userId);
           if (switched) showToast(`Playing as ${switched.displayName}`);
         }}
+        liveGroups={liveGroups}
+        onSwitchLiveGroup={(groupId) => {
+          setGroupGateMode(null);
+          clearLiveGroupView();
+          setLiveGroupId(groupId);
+        }}
+        onOpenJoinOrCreate={(mode) => {
+          if (forceDemoMode) setForceDemoMode(false);
+          setGroupGateMode(mode);
+        }}
         onOpenSettings={() => setSettingsModalOpen(true)}
         onOpenInvite={() => setInviteModalOpen(true)}
         onRequestSignOutOrReset={() => setResetModalOpen(true)}
       />
 
-      {!isDemoMode && !liveGroupId ? (
+      {!isDemoMode && (!liveGroupId || groupGateMode) ? (
         <OnboardingGate
+          key={groupGateMode ?? 'initial'}
           defaultEmail={cognitoEmail}
+          initialMode={groupGateMode ?? 'create'}
+          onCancel={liveGroupId ? () => setGroupGateMode(null) : undefined}
           onCreateGroup={async (payload) => {
             try {
               const client = getAmplifyClient();
@@ -931,7 +982,10 @@ export function SecretSantaApp() {
                 );
                 return;
               }
+              setGroupGateMode(null);
+              clearLiveGroupView();
               setLiveGroupId(data.groupId);
+              if (cognitoSub) void loadLiveMemberships(cognitoSub);
               showToast(`Group created! Code: ${data.inviteCode}`, 'success');
             } catch (err) {
               showToast(getAmplifyErrorMessage(err, 'Could not create group'), 'error');
@@ -948,7 +1002,10 @@ export function SecretSantaApp() {
                 );
                 return;
               }
+              setGroupGateMode(null);
+              clearLiveGroupView();
               setLiveGroupId(data.groupId);
+              if (cognitoSub) void loadLiveMemberships(cognitoSub);
               showToast('Joined group!', 'success');
             } catch (err) {
               showToast(getAmplifyErrorMessage(err, 'Could not join group'), 'error');
@@ -1050,14 +1107,9 @@ export function SecretSantaApp() {
                 }
                 setCognitoSub(null);
                 setLiveGroupId(null);
-                setLiveGroup(null);
-                setLiveMemberUserIds([]);
-                setLiveMembers([]);
-                setLiveSecret(null);
-                setLiveExclusions([]);
-                setLiveWishlist([]);
-                setLiveQa([]);
-                setLiveMatch(null);
+                setLiveGroups([]);
+                setGroupGateMode(null);
+                clearLiveGroupView();
                 showToast('Signed out.');
               }
             }}
