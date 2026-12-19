@@ -36,7 +36,7 @@ export function AwsArchitectureTab() {
       </div>
 
       {/* Simple Abstract Dropout Walkthrough */}
-      <section className="rounded-2xl border border-rim bg-[#141816] p-4 sm:p-5 space-y-3">
+      <section className="rounded-2xl border border-rim bg-screen/85 p-4 sm:p-5 space-y-3 shadow-inner">
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h3 className="font-display text-base font-semibold text-cream">

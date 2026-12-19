@@ -96,7 +96,7 @@ export function Header({
 
   return (
     <header className="sticky top-0 z-40 px-3 sm:px-5 pt-2.5">
-      <div className="max-w-[1380px] mx-auto h-10 px-3 rounded-xl bg-[#161819]/90 border border-rim/80 backdrop-blur-md flex items-center justify-between gap-3">
+      <div className="max-w-[1380px] mx-auto h-10 px-3 rounded-xl hw-metal-bar border border-rim backdrop-blur-md shadow-sm flex items-center justify-between gap-3">
         {/* Left: Waybar-style icon + workspace pills */}
         <div className="flex items-center gap-2.5 min-w-0">
           <button
@@ -161,12 +161,17 @@ export function Header({
             type="button"
             onClick={toggleSnow}
             title={snowEnabled ? 'Snow: On' : 'Snow: Off'}
-            className={`px-2 py-1 rounded-lg border font-mono text-[10px] transition-colors ${
+            className={`inline-flex items-center gap-1.5 px-2 py-1 rounded-lg border font-mono text-[10px] transition-colors ${
               snowEnabled
-                ? 'bg-screen border-rim text-cream'
+                ? 'bg-screen border-pine/40 text-cream'
                 : 'bg-screen border-rim/60 text-muted'
             }`}
           >
+            <span
+              className={`w-1.5 h-1.5 rounded-full ${
+                snowEnabled ? 'led-green led-twinkle-2' : 'bg-muted/40'
+              }`}
+            />
             ❄ {snowEnabled ? 'ON' : 'OFF'}
           </button>
 

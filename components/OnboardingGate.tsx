@@ -101,8 +101,8 @@ export function OnboardingGate({
     <div className="flex-1 min-h-0 overflow-y-auto cozy-scroll w-full">
       <div className="max-w-xl mx-auto py-8 px-4 w-full">
         <div className="cozy-window rounded-2xl overflow-hidden">
-          <div className="px-4 py-2.5 bg-[#1D221E] border-b border-warmFrame/40 flex items-center justify-between gap-2">
-            <span className="font-mono text-xs font-semibold text-warmFrame">setup_group.app</span>
+          <div className="px-4 py-2.5 hw-metal-bar border-b border-rim flex items-center justify-between gap-2">
+            <span className="font-mono text-xs font-semibold text-berry">setup_group.app</span>
             <div className="flex items-center gap-3 min-w-0">
               <span className="font-mono text-[10px] text-muted truncate max-w-[180px]">
                 {defaultEmail}

@@ -203,3 +203,28 @@ export function formatQaTime(createdAt?: string | null): string | null {
     minute: '2-digit',
   });
 }
+
+/** Computes a local calendar countdown label for the group's exchange date. */
+export function formatExchangeCountdown(
+  exchangeDate?: string | null,
+  now = new Date()
+): string {
+  if (!exchangeDate) return 'SEASON LIVE';
+  const trimmed = exchangeDate.trim();
+  const isoMatch = /^(\d{4})-(\d{2})-(\d{2})$/.exec(trimmed);
+  const dmyMatch = /^(\d{2})-(\d{2})-(\d{4})$/.exec(trimmed);
+  let target: Date | null = null;
+  if (isoMatch) {
+    target = new Date(Number(isoMatch[1]), Number(isoMatch[2]) - 1, Number(isoMatch[3]));
+  } else if (dmyMatch) {
+    target = new Date(Number(dmyMatch[3]), Number(dmyMatch[2]) - 1, Number(dmyMatch[1]));
+  }
+  if (!target || Number.isNaN(target.getTime())) return 'SEASON LIVE';
+
+  const today = new Date(now.getFullYear(), now.getMonth(), now.getDate());
+  const diffDays = Math.round((target.getTime() - today.getTime()) / (1000 * 60 * 60 * 24));
+  if (diffDays === 0) return 'EXCHANGE DAY';
+  if (diffDays === 1) return '1 DAY LEFT';
+  if (diffDays > 1) return `${diffDays} DAYS LEFT`;
+  return 'SEASON LIVE';
+}

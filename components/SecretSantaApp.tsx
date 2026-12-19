@@ -41,6 +41,8 @@ import { FloatingDock } from './layout/NavBars';
 import { OnboardingGate } from './OnboardingGate';
 import { LeftCozyWindow } from './desktop/LeftCozyWindow';
 import { RightFilesWindow } from './desktop/RightFilesWindow';
+import { SantaSleighStage } from './desktop/SantaSleighStage';
+import { CornerFestiveAmbience } from './desktop/CornerFestiveAmbience';
 import {
   InviteModal,
   ResetOrSignOutModal,
@@ -1208,7 +1210,9 @@ export function SecretSantaApp() {
         />
       ) : group ? (
         <>
-          <main className="flex-1 min-h-0 max-w-[1380px] w-full mx-auto px-3 sm:px-6 pt-3 pb-4 lg:pb-16 flex flex-col gap-3">
+          <CornerFestiveAmbience />
+
+          <main className="relative z-10 flex-1 min-h-0 max-w-[1380px] w-full mx-auto px-3 sm:px-6 pt-3 pb-4 lg:pb-16 flex flex-col gap-3">
             {hasAmplifyOutputs && forceDemoMode && (
               <div className="shrink-0 rounded-xl border border-amber/40 bg-amber/10 px-3.5 py-2 text-xs text-cream flex flex-wrap items-center justify-between gap-2">
                 <span>Previewing in Local Sandbox.</span>
@@ -1224,21 +1228,24 @@ export function SecretSantaApp() {
 
             {/* 2-Window Side-by-Side Desktop Layout */}
             <div className="flex-1 min-h-0 grid grid-cols-1 lg:grid-cols-[0.92fr_1.08fr] gap-5 xl:gap-7 items-start">
-              <LeftCozyWindow
-                group={group}
-                activeCount={activeCount}
-                currentMember={currentMember}
-                match={currentMatch}
-                matchedMember={matchedMember}
-                loadingMatch={loadingMatch}
-                busyAction={busyAction}
-                onRunDraw={handleRunDraw}
-                onResetDraw={handleResetDraw}
-                onUpdateBudget={handleUpdateBudget}
-                onOpenInvite={() => setInviteModalOpen(true)}
-                onOpenChat={() => setActiveTab('qa')}
-                onUpdateStatus={handleUpdateGiftStatus}
-              />
+              <div className="flex flex-col gap-2 min-h-0 lg:h-full">
+                <LeftCozyWindow
+                  group={group}
+                  activeCount={activeCount}
+                  currentMember={currentMember}
+                  match={currentMatch}
+                  matchedMember={matchedMember}
+                  loadingMatch={loadingMatch}
+                  busyAction={busyAction}
+                  onRunDraw={handleRunDraw}
+                  onResetDraw={handleResetDraw}
+                  onUpdateBudget={handleUpdateBudget}
+                  onOpenInvite={() => setInviteModalOpen(true)}
+                  onOpenChat={() => setActiveTab('qa')}
+                  onUpdateStatus={handleUpdateGiftStatus}
+                />
+                <SantaSleighStage className="hidden lg:block flex-1 min-h-0" />
+              </div>
 
               <RightFilesWindow
                 activeTab={activeTab}

@@ -29,8 +29,8 @@ function ModalBackdrop({
         aria-label={title}
         className="w-full max-w-md cozy-window rounded-2xl overflow-hidden animate-slide-up"
       >
-        <div className="px-4 py-2.5 bg-[#1D221E] border-b border-warmFrame/40 flex items-center justify-between">
-          <h3 className="font-display text-sm font-semibold text-warmFrame">{title}</h3>
+        <div className="px-4 py-2.5 hw-metal-bar border-b border-rim flex items-center justify-between">
+          <h3 className="font-display text-sm font-semibold text-berry">{title}</h3>
           <button
             type="button"
             onClick={onClose}

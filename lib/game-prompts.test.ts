@@ -1,5 +1,9 @@
 import { describe, expect, it } from 'vitest';
-import { formatQaTime, sortQaMessagesChronologically } from './game-prompts';
+import {
+  formatExchangeCountdown,
+  formatQaTime,
+  sortQaMessagesChronologically,
+} from './game-prompts';
 
 describe('sortQaMessagesChronologically', () => {
   it('orders unordered sender and reply messages oldest-to-newest by createdAt', () => {
@@ -49,5 +53,18 @@ describe('formatQaTime', () => {
     expect(formatQaTime(undefined)).toBeNull();
     expect(formatQaTime('not-a-date')).toBeNull();
     expect(formatQaTime('2026-12-19T13:15:00.000Z')).toMatch(/\d{1,2}:\d{2}/);
+  });
+});
+
+describe('formatExchangeCountdown', () => {
+  const refNow = new Date(2026, 11, 19); // Dec 19, 2026 local
+
+  it('formats same-day, next-day, multi-day, and past/invalid dates accurately', () => {
+    expect(formatExchangeCountdown('2026-12-19', refNow)).toBe('EXCHANGE DAY');
+    expect(formatExchangeCountdown('2026-12-20', refNow)).toBe('1 DAY LEFT');
+    expect(formatExchangeCountdown('2026-12-24', refNow)).toBe('5 DAYS LEFT');
+    expect(formatExchangeCountdown('24-12-2026', refNow)).toBe('5 DAYS LEFT');
+    expect(formatExchangeCountdown('2026-12-10', refNow)).toBe('SEASON LIVE');
+    expect(formatExchangeCountdown(null, refNow)).toBe('SEASON LIVE');
   });
 });

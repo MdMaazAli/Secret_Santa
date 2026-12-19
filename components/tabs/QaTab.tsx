@@ -160,14 +160,14 @@ export function QaTab({
     const isDare = msg.kind === 'DARE';
 
     const cardTone = isBluff
-      ? 'bg-[#1D1B15] border-amber/45 text-cream'
+      ? 'bg-amber/10 border-amber/40 text-cream'
       : msg.kind === 'CLUE'
-        ? 'bg-[#1C1A13] border-warmFrame/50 text-cream'
+        ? 'bg-pine/10 border-pine/40 text-cream'
         : isDare
-          ? 'bg-[#221619] border-berry/50 text-cream'
+          ? 'bg-berry/12 border-berry/45 text-cream'
           : mine
-            ? 'bg-berry/15 border-berry/40 text-cream'
-            : 'bg-pine/15 border-pine/40 text-cream';
+            ? 'bg-berry/10 border-berry/35 text-cream'
+            : 'bg-pine/10 border-pine/35 text-cream';
 
     return (
       <div key={msg.id} className={`flex ${mine ? 'justify-end' : 'justify-start'}`}>
@@ -301,7 +301,7 @@ export function QaTab({
         onMouseEnter={() => {
           if (unreadRecipient > 0) void onMarkThreadRead('TO_RECIPIENT');
         }}
-        className="min-h-0 lg:h-full rounded-2xl border border-rim bg-[#141816] p-3.5 flex flex-col gap-2.5"
+        className="min-h-0 lg:h-full rounded-2xl border border-rim bg-panel/45 p-3.5 flex flex-col gap-2.5 shadow-inner"
       >
         <div className="shrink-0 flex items-center justify-between pb-2.5 border-b border-rim">
           <div>
@@ -541,7 +541,7 @@ export function QaTab({
         onMouseEnter={() => {
           if (unreadSanta > 0) void onMarkThreadRead('FROM_SANTA');
         }}
-        className="min-h-0 lg:h-full rounded-2xl border border-rim bg-[#141816] p-3.5 flex flex-col gap-2.5"
+        className="min-h-0 lg:h-full rounded-2xl border border-rim bg-panel/45 p-3.5 flex flex-col gap-2.5 shadow-inner"
       >
         <div className="shrink-0 flex items-center justify-between pb-2.5 border-b border-rim">
           <div>

@@ -158,7 +158,7 @@ export default function LoginPage() {
   return (
     <main className="min-h-screen flex items-center justify-center p-4">
       <div className="w-full max-w-md os-window rounded-2xl overflow-hidden">
-        <div className="flex items-center justify-between px-4 py-2.5 bg-[#141617] border-b border-rim text-[11px] font-mono text-muted">
+        <div className="flex items-center justify-between px-4 py-2.5 hw-metal-bar border-b border-rim text-[11px] font-mono text-muted">
           <span>login.santa</span>
           <span className="inline-flex items-center gap-1.5 text-pineGlow">
             <span className="w-2 h-2 rounded-full led-green" />

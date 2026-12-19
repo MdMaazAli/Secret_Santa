@@ -3,6 +3,7 @@
 import React, { useState } from 'react';
 import { useAmbient } from '../layout/AmbientCanvases';
 import { PixelAvatar } from '../hardware/PixelAvatar';
+import { HolidayScreensaver, type ScreensaverTheme } from './HolidayScreensaver';
 import { ICEBREAKER_PROMPTS } from '@/lib/game-prompts';
 import type { GiftStatus, GroupView, MatchDetailsView, MemberView } from '@/lib/types';
 
@@ -26,6 +27,10 @@ interface LeftCozyWindowProps {
     clearNotice?: boolean;
   }) => Promise<void>;
 }
+
+type LeftScreenTab = 'match' | 'screensaver';
+
+const SAVER_THEMES: ScreensaverTheme[] = ['gold', 'pine', 'berry'];
 
 const STEPS: { id: GiftStatus; label: string; pct: number }[] = [
   { id: 'PENDING', label: 'Not Yet', pct: 25 },
@@ -56,6 +61,14 @@ export function LeftCozyWindow({
   const [showAddress, setShowAddress] = useState(false);
   const [editingBudget, setEditingBudget] = useState(false);
   const [budgetDraft, setBudgetDraft] = useState(String(group.budgetInr));
+  const [leftTab, setLeftTab] = useState<LeftScreenTab>('screensaver');
+  const [screensaverPlaying, setScreensaverPlaying] = useState(true);
+  const [screensaverThemeIdx, setScreensaverThemeIdx] = useState(0);
+
+  const screensaverTheme = SAVER_THEMES[screensaverThemeIdx] ?? 'gold';
+  const cycleScreensaverTheme = () => {
+    setScreensaverThemeIdx((idx) => (idx + 1) % SAVER_THEMES.length);
+  };
 
   const handleSaveBudget = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -96,61 +109,115 @@ export function LeftCozyWindow({
   };
 
   return (
-    <section className="os-window rounded-2xl overflow-hidden flex flex-col lg:mt-8 lg:max-h-[calc(100%-2rem)] min-h-0">
-      {/* Window Titlebar (mpv-style coral pill + window controls) */}
-      <div className="shrink-0 px-3 py-2 bg-[#141617] border-b border-rim flex items-center justify-between gap-2">
-        <div className="flex items-center gap-2 min-w-0">
-          <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-berry text-[#161213] font-medium text-[11px] truncate">
-            <span className="w-1.5 h-1.5 rounded-full bg-[#161213]/70" />
-            {group.status === 'DRAWN' ? 'your_match.santa' : 'gift_lobby.santa'}
+    <section className="os-window rounded-2xl overflow-hidden flex flex-col lg:mt-2 lg:max-h-[calc(100%-0.5rem)] min-h-0">
+      {/* Window Titlebar (mpv-style crimson pill + left screen mode tabs + window controls) */}
+      <div className="shrink-0 px-3.5 py-2.5 hw-metal-bar border-b border-rim flex items-center justify-between gap-2.5">
+        <div className="flex items-center gap-2.5 min-w-0">
+          <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-berry text-white font-medium text-[11px] truncate shadow-sm">
+            <span className="w-1.5 h-1.5 rounded-full bg-white/85" />
+            {leftTab === 'screensaver'
+              ? 'merry_xmas.scr'
+              : group.status === 'DRAWN'
+                ? 'your_match.santa'
+                : 'gift_lobby.santa'}
           </span>
+
+          <div
+            role="tablist"
+            aria-label="Left Console Display Mode"
+            className="inline-flex items-center rounded-lg bg-screen border border-rim p-0.5 gap-0.5 shrink-0"
+          >
+            <button
+              type="button"
+              role="tab"
+              aria-selected={leftTab === 'screensaver'}
+              onClick={() => setLeftTab('screensaver')}
+              className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md font-mono text-[10px] transition-colors ${
+                leftTab === 'screensaver'
+                  ? 'bg-pine/15 text-pineGlow font-semibold border border-pine/45'
+                  : 'text-muted hover:text-cream'
+              }`}
+            >
+              <span className="w-1.5 h-1.5 rounded-full led-green led-twinkle-1" />
+              Xmas
+            </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={leftTab === 'match'}
+              onClick={() => setLeftTab('match')}
+              className={`px-2.5 py-0.5 rounded-md font-mono text-[10px] transition-colors ${
+                leftTab === 'match'
+                  ? 'bg-panel text-cream font-semibold border border-rim'
+                  : 'text-muted hover:text-cream'
+              }`}
+            >
+              {group.status === 'DRAWN' ? 'Match' : 'Lobby'}
+            </button>
+          </div>
         </div>
-        <div className="flex items-center gap-2 text-muted text-[11px] font-mono select-none">
+        <div className="flex items-center gap-2 text-muted text-[11px] font-mono select-none shrink-0">
+          <span className="hw-screw hidden sm:inline-block" />
           <span>—</span>
           <span>□</span>
           <span>×</span>
         </div>
       </div>
 
-      {/* Golden Cozy Frame Content (scrollable inside on overflow) */}
-      <div className="p-3 flex-1 min-h-0 flex flex-col">
-        <div className="cozy-player-frame cozy-scroll rounded-xl p-4 sm:p-5 flex-1 min-h-[260px] overflow-y-auto flex flex-col justify-between gap-4">
-          {group.status === 'OPEN' ? (
+      {/* Recessed Dark OLED Display Screen inside Silver Hardware Frame */}
+      <div className="p-3.5 sm:p-4 flex-1 min-h-0 flex flex-col">
+        <div
+          className={`cozy-player-frame oled-screen cozy-scroll rounded-xl h-[385px] sm:h-[415px] shrink min-h-0 flex flex-col ${
+            leftTab === 'screensaver'
+              ? 'p-0 overflow-hidden'
+              : 'p-5 sm:p-6 overflow-y-auto justify-between gap-5'
+          }`}
+        >
+          {leftTab === 'screensaver' ? (
+            <HolidayScreensaver
+              group={group}
+              activeCount={activeCount}
+              playing={screensaverPlaying}
+              theme={screensaverTheme}
+              onTogglePlaying={() => setScreensaverPlaying((p) => !p)}
+              onCycleTheme={cycleScreensaverTheme}
+            />
+          ) : group.status === 'OPEN' ? (
             <>
               <div className="flex items-start justify-between gap-3">
-                <div>
-                  <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-amber/15 border border-amber/40 font-mono text-[10px] text-amber">
-                    <span className="w-1.5 h-1.5 rounded-full led-amber" />
-                    WAITING TO DRAW
-                  </span>
-                  <h1 className="mt-2 font-display text-2xl font-bold text-cream leading-tight">
-                    {group.name}
-                  </h1>
-                  <p className="mt-1 text-xs text-muted">
-                    {activeCount} friends joined · Exchange on {group.exchangeDate}
-                  </p>
-                </div>
+                  <div>
+                    <span className="inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-amber/15 border border-amber/40 font-mono text-[10px] text-amber">
+                      <span className="w-1.5 h-1.5 rounded-full led-amber" />
+                      WAITING TO DRAW
+                    </span>
+                    <h1 className="mt-2 font-display text-2xl font-bold text-cream leading-tight">
+                      {group.name}
+                    </h1>
+                    <p className="mt-1 text-xs text-muted">
+                      {activeCount} friends joined · Exchange on {group.exchangeDate}
+                    </p>
+                  </div>
 
-                {/* Cozy Pixel Tree Emblem */}
-                <svg
-                  width="54"
-                  height="54"
-                  viewBox="0 0 16 16"
-                  shapeRendering="crispEdges"
-                  className="shrink-0 rounded-xl border border-rim bg-[#1B221E]"
-                  aria-hidden="true"
-                >
-                  <rect width="16" height="16" fill="#1B221E" />
-                  <rect x="7" y="1" width="2" height="2" fill="#F2CC6B" />
-                  <rect x="6" y="3" width="4" height="2" fill="#4ADE80" />
-                  <rect x="4" y="5" width="8" height="2" fill="#34A867" />
-                  <rect x="3" y="7" width="10" height="3" fill="#24844F" />
-                  <rect x="5" y="6" width="1" height="1" fill="#E36B74" />
-                  <rect x="10" y="8" width="1" height="1" fill="#F2CC6B" />
-                  <rect x="7" y="10" width="2" height="3" fill="#8C6239" />
-                  <rect x="3" y="13" width="3" height="2" fill="#E36B74" />
-                  <rect x="10" y="13" width="3" height="2" fill="#F2CC6B" />
-                </svg>
+                  {/* Cozy Pixel Tree Emblem */}
+                  <svg
+                    width="54"
+                    height="54"
+                    viewBox="0 0 16 16"
+                    shapeRendering="crispEdges"
+                    className="shrink-0 rounded-xl border border-rim bg-[#141619] shadow-inner"
+                    aria-hidden="true"
+                  >
+                    <rect width="16" height="16" fill="#141619" />
+                    <rect x="7" y="1" width="2" height="2" fill="#F2CC6B" />
+                    <rect x="6" y="3" width="4" height="2" fill="#4ADE80" />
+                    <rect x="4" y="5" width="8" height="2" fill="#34A867" />
+                    <rect x="3" y="7" width="10" height="3" fill="#24844F" />
+                    <rect x="5" y="6" width="1" height="1" fill="#E36B74" />
+                    <rect x="10" y="8" width="1" height="1" fill="#F2CC6B" />
+                    <rect x="7" y="10" width="2" height="3" fill="#8C6239" />
+                    <rect x="3" y="13" width="3" height="2" fill="#E36B74" />
+                    <rect x="10" y="13" width="3" height="2" fill="#F2CC6B" />
+                  </svg>
               </div>
 
               {/* Budget & Quick Setup */}
@@ -260,9 +327,9 @@ export function LeftCozyWindow({
               </button>
             </div>
           ) : (
-            <div id="revealedMatchCard" className="space-y-4 animate-slide-up">
+            <div id="revealedMatchCard" className="flex-1 flex flex-col justify-between gap-4">
               {match.reassignedNotice && (
-                <div className="rounded-xl border border-amber/50 bg-[#251E13] p-2.5 flex items-center justify-between gap-2 text-xs">
+                <div className="rounded-xl border border-amber/45 bg-amber/10 p-2.5 flex items-center justify-between gap-2 text-xs">
                   <span className="text-amber">{match.reassignedNotice}</span>
                   <button
                     type="button"
@@ -408,45 +475,79 @@ export function LeftCozyWindow({
       </div>
 
       {/* Bottom Media-Player Control Strip (mirroring reference mpv bottom bar) */}
-      <div className="shrink-0 px-4 py-2.5 bg-[#121415] border-t border-rim flex items-center justify-between gap-3">
+      <div className="shrink-0 px-4 py-2.5 hw-metal-bar border-t border-rim flex items-center justify-between gap-3">
         <div className="flex items-center gap-2.5 flex-1 min-w-0">
           <button
             type="button"
             onClick={
-              group.status === 'OPEN'
-                ? isHost
-                  ? onRunDraw
-                  : undefined
-                : !match?.revealedAt
-                  ? handleOpenMatch
-                  : cycleNextStep
+              leftTab === 'screensaver'
+                ? () => setScreensaverPlaying((p) => !p)
+                : group.status === 'OPEN'
+                  ? isHost
+                    ? onRunDraw
+                    : undefined
+                  : !match?.revealedAt
+                    ? handleOpenMatch
+                    : cycleNextStep
             }
-            disabled={group.status === 'OPEN' && (!isHost || activeCount < 2)}
+            disabled={
+              leftTab === 'match' && group.status === 'OPEN' && (!isHost || activeCount < 2)
+            }
             title={
-              group.status === 'OPEN'
-                ? 'Draw Names'
-                : !match?.revealedAt
-                  ? 'Open Match'
-                  : 'Advance gift status'
+              leftTab === 'screensaver'
+                ? screensaverPlaying
+                  ? 'Pause holiday display'
+                  : 'Play holiday display'
+                : group.status === 'OPEN'
+                  ? 'Draw Names'
+                  : !match?.revealedAt
+                    ? 'Open Match'
+                    : 'Advance gift status'
             }
             className="text-cream hover:text-pineGlow disabled:opacity-40 transition-colors"
           >
-            <svg className="w-4 h-4" viewBox="0 0 24 24" fill="currentColor">
-              <path d="M8 5v14l11-7z" />
-            </svg>
+            {leftTab === 'screensaver' && screensaverPlaying ? (
+              <svg className="w-4 h-4" viewBox="0 0 24 24" fill="currentColor">
+                <rect x="6" y="5" width="4" height="14" rx="1" />
+                <rect x="14" y="5" width="4" height="14" rx="1" />
+              </svg>
+            ) : (
+              <svg className="w-4 h-4" viewBox="0 0 24 24" fill="currentColor">
+                <path d="M8 5v14l11-7z" />
+              </svg>
+            )}
           </button>
 
           <div className="flex-1 max-w-[140px] h-1.5 rounded-full bg-panel overflow-hidden">
-            <div
-              className="h-full bg-pine rounded-full transition-all duration-300"
-              style={{ width: `${barPct}%` }}
-            />
+            {leftTab === 'screensaver' ? (
+              <div
+                className="h-full bg-gradient-to-r from-berry via-warmFrame to-pine rounded-full transition-all duration-300"
+                style={{ width: screensaverPlaying ? '100%' : '40%' }}
+              />
+            ) : (
+              <div
+                className="h-full bg-pine rounded-full transition-all duration-300"
+                style={{ width: `${barPct}%` }}
+              />
+            )}
           </div>
 
-          <span className="font-mono text-[11px] text-cream tabular-nums">{barPct}%</span>
+          <span className="font-mono text-[11px] text-cream tabular-nums">
+            {leftTab === 'screensaver' ? (screensaverPlaying ? 'XMAS' : 'HOLD') : `${barPct}%`}
+          </span>
         </div>
 
         <div className="flex items-center gap-2">
+          <span className="hw-grille hidden sm:inline-block mr-1" aria-hidden="true" />
+          {leftTab === 'screensaver' && (
+            <button
+              type="button"
+              onClick={cycleScreensaverTheme}
+              className="px-2 py-0.5 rounded bg-screen border border-rim font-mono text-[10px] text-pineGlow hover:border-pine/50"
+            >
+              THEME
+            </button>
+          )}
           <button
             type="button"
             onClick={onOpenChat}
@@ -454,7 +555,7 @@ export function LeftCozyWindow({
           >
             CHAT
           </button>
-          {isHost && group.status === 'DRAWN' && (
+          {leftTab === 'match' && isHost && group.status === 'DRAWN' && (
             <button
               type="button"
               disabled={busyAction !== null}

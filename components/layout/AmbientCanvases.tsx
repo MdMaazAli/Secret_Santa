@@ -23,6 +23,87 @@ interface Snowflake {
   r: number;
   s: number;
   d: number;
+  phase: number;
+  rot: number;
+  vRot: number;
+  alpha: number;
+  crystal: 0 | 1 | 2 | null;
+}
+
+function drawCrystalPath(ctx: CanvasRenderingContext2D, variant: 0 | 1 | 2) {
+  ctx.beginPath();
+  if (variant === 1) {
+    const hexR = 3.2;
+    for (let i = 0; i < 6; i++) {
+      const a = (i * Math.PI) / 3 - Math.PI / 2;
+      const hx = Math.cos(a) * hexR;
+      const hy = Math.sin(a) * hexR;
+      if (i === 0) ctx.moveTo(hx, hy);
+      else ctx.lineTo(hx, hy);
+    }
+    ctx.closePath();
+  }
+
+  for (let i = 0; i < 6; i++) {
+    ctx.save();
+    ctx.rotate((i * Math.PI) / 3);
+    if (variant === 0) {
+      ctx.moveTo(0, 0);
+      ctx.lineTo(0, -13);
+      ctx.moveTo(-3.2, -8.3);
+      ctx.lineTo(0, -5.5);
+      ctx.lineTo(3.2, -8.3);
+      ctx.moveTo(-2.5, -11.4);
+      ctx.lineTo(0, -9.2);
+      ctx.lineTo(2.5, -11.4);
+    } else if (variant === 1) {
+      ctx.moveTo(0, -3.2);
+      ctx.lineTo(0, -13.2);
+      ctx.moveTo(-2.3, -7.4);
+      ctx.lineTo(2.3, -7.4);
+      ctx.moveTo(-2.2, -11.9);
+      ctx.lineTo(0, -10.1);
+      ctx.lineTo(2.2, -11.9);
+    } else {
+      ctx.moveTo(0, 0);
+      ctx.lineTo(0, -12.5);
+      ctx.moveTo(-2.8, -10.3);
+      ctx.lineTo(0, -7.8);
+      ctx.lineTo(2.8, -10.3);
+      ctx.rotate(Math.PI / 6);
+      ctx.moveTo(0, -2.5);
+      ctx.lineTo(0, -7.2);
+    }
+    ctx.restore();
+  }
+}
+
+function createCrystalSprite(variant: 0 | 1 | 2, dpr: number): HTMLCanvasElement {
+  const logicalSize = 36;
+  const sprite = document.createElement('canvas');
+  sprite.width = logicalSize * dpr;
+  sprite.height = logicalSize * dpr;
+  const sctx = sprite.getContext('2d');
+  if (!sctx) return sprite;
+
+  sctx.scale(dpr, dpr);
+  sctx.translate(logicalSize / 2, logicalSize / 2);
+  sctx.lineCap = 'round';
+  sctx.lineJoin = 'round';
+
+  // Soft steel-slate rim so white crystals stay visible over silver windows
+  drawCrystalPath(sctx, variant);
+  sctx.strokeStyle = 'rgba(54, 72, 86, 0.34)';
+  sctx.lineWidth = 2.15;
+  sctx.stroke();
+
+  // Crisp frost-white crystalline core
+  drawCrystalPath(sctx, variant);
+  sctx.strokeStyle = 'rgba(255, 255, 255, 0.96)';
+  sctx.lineWidth = 1.1;
+  sctx.stroke();
+
+  return sprite;
 }
 
 interface ConfettiPiece {
@@ -73,39 +154,89 @@ export function AmbientProvider({ children }: { children: React.ReactNode }) {
     const ctx = canvas.getContext('2d');
     if (!ctx) return;
 
-    let rafId = 0;
+    const dpr = Math.min(window.devicePixelRatio || 1, 2);
+    let viewW = window.innerWidth;
+    let viewH = window.innerHeight;
+
     const resize = () => {
-      canvas.width = window.innerWidth;
-      canvas.height = window.innerHeight;
+      viewW = window.innerWidth;
+      viewH = window.innerHeight;
+      canvas.width = Math.round(viewW * dpr);
+      canvas.height = Math.round(viewH * dpr);
+      canvas.style.width = `${viewW}px`;
+      canvas.style.height = `${viewH}px`;
+      ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     };
     resize();
+
+    if (!snowEnabled) {
+      ctx.clearRect(0, 0, viewW, viewH);
+      window.addEventListener('resize', resize);
+      return () => {
+        window.removeEventListener('resize', resize);
+      };
+    }
+
     window.addEventListener('resize', resize);
+    const sprites: [HTMLCanvasElement, HTMLCanvasElement, HTMLCanvasElement] = [
+      createCrystalSprite(0, dpr),
+      createCrystalSprite(1, dpr),
+      createCrystalSprite(2, dpr),
+    ];
 
-    const flakes: Snowflake[] = Array.from({ length: 42 }, () => ({
-      x: Math.random() * canvas.width,
-      y: Math.random() * canvas.height,
-      r: 0.9 + Math.random() * 2.0,
-      s: 0.3 + Math.random() * 0.7,
-      d: -0.25 + Math.random() * 0.5,
-    }));
+    // Blend subtle tiny powder dots with crisp tumbling 6-point snow crystals
+    const flakes: Snowflake[] = Array.from({ length: 44 }, (_, idx) => {
+      const isCrystal = idx < 18;
+      return {
+        x: Math.random() * viewW,
+        y: Math.random() * viewH,
+        r: isCrystal ? 6 + Math.random() * 4.8 : 1.0 + Math.random() * 1.4,
+        s: isCrystal ? 0.42 + Math.random() * 0.48 : 0.28 + Math.random() * 0.42,
+        d: -0.18 + Math.random() * 0.36,
+        phase: Math.random() * Math.PI * 2,
+        rot: Math.random() * Math.PI * 2,
+        vRot: (Math.random() > 0.5 ? 1 : -1) * (0.004 + Math.random() * 0.008),
+        alpha: isCrystal ? 0.52 + Math.random() * 0.34 : 0.45 + Math.random() * 0.38,
+        crystal: isCrystal ? ((idx % 3) as 0 | 1 | 2) : null,
+      };
+    });
 
+    let rafId = 0;
     const tick = () => {
-      ctx.clearRect(0, 0, canvas.width, canvas.height);
-      if (snowEnabled) {
-        ctx.fillStyle = 'rgba(245, 239, 230, 0.55)';
-        for (const f of flakes) {
+      ctx.clearRect(0, 0, viewW, viewH);
+      for (const f of flakes) {
+        if (f.crystal !== null) {
+          const drawSize = f.r * 2.4;
+          ctx.save();
+          ctx.globalAlpha = f.alpha;
+          ctx.translate(f.x, f.y);
+          ctx.rotate(f.rot);
+          ctx.drawImage(sprites[f.crystal], -drawSize / 2, -drawSize / 2, drawSize, drawSize);
+          ctx.restore();
+          f.rot += f.vRot;
+        } else {
+          ctx.save();
+          ctx.globalAlpha = f.alpha;
+          ctx.beginPath();
+          ctx.arc(f.x, f.y, f.r + 0.45, 0, Math.PI * 2);
+          ctx.fillStyle = 'rgba(64, 82, 94, 0.24)';
+          ctx.fill();
           ctx.beginPath();
           ctx.arc(f.x, f.y, f.r, 0, Math.PI * 2);
+          ctx.fillStyle = 'rgba(255, 255, 255, 0.94)';
           ctx.fill();
-          f.y += f.s;
-          f.x += f.d;
-          if (f.y > canvas.height + 4) {
-            f.y = -4;
-            f.x = Math.random() * canvas.width;
-          }
-          if (f.x > canvas.width + 4) f.x = -4;
-          if (f.x < -4) f.x = canvas.width + 4;
+          ctx.restore();
         }
+
+        f.y += f.s;
+        f.x += f.d + Math.sin(f.y * 0.014 + f.phase) * 0.22;
+
+        if (f.y > viewH + 18) {
+          f.y = -18;
+          f.x = Math.random() * viewW;
+        }
+        if (f.x > viewW + 18) f.x = -18;
+        if (f.x < -18) f.x = viewW + 18;
       }
       rafId = requestAnimationFrame(tick);
     };
@@ -126,7 +257,7 @@ export function AmbientProvider({ children }: { children: React.ReactNode }) {
     canvas.width = window.innerWidth;
     canvas.height = window.innerHeight;
 
-    const palette = ['#E05252', '#34A867', '#F5EFE6', '#E9C46A', '#6EE7A0'];
+    const palette = ['#C82333', '#157F4D', '#FFFFFF', '#E5A93B', '#22A06B'];
     const cx = canvas.width / 2;
     const cy = canvas.height / 2;
 
@@ -194,9 +325,9 @@ export function AmbientProvider({ children }: { children: React.ReactNode }) {
           aria-live="polite"
           className={`fixed bottom-20 lg:bottom-6 right-4 sm:right-6 z-50 px-4 py-2.5 rounded-xl shadow-2xl text-xs font-mono border animate-slide-up flex items-center gap-2 ${
             toast.variant === 'error'
-              ? 'bg-[#2B1616] text-[#FCA5A5] border-berry'
+              ? 'bg-[#FCEEEF] text-[#9F1239] border-berry'
               : toast.variant === 'success'
-                ? 'bg-[#12261B] text-pineGlow border-pine'
+                ? 'bg-[#ECFDF3] text-[#0E683E] border-pine'
                 : 'bg-chassis text-cream border-rim'
           }`}
         >
