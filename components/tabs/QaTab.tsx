@@ -1,11 +1,13 @@
 'use client';
 
-import React, { useMemo, useState } from 'react';
+import React, { useEffect, useMemo, useRef, useState } from 'react';
 import {
   CLUE_STARTERS,
   DARE_STARTERS,
+  formatQaTime,
   QA_PROMPT_GROUPS,
   SANTA_VIBES,
+  sortQaMessagesChronologically,
   VIBE_BY_ID,
 } from '@/lib/game-prompts';
 import type {
@@ -43,6 +45,16 @@ const COMPOSE_MODES: { id: QaMessageKind; label: string }[] = [
   { id: 'DARE', label: 'Dare' },
 ];
 
+function useAutoScrollBottom(
+  ref: React.RefObject<HTMLDivElement | null>,
+  triggerKey: string
+) {
+  useEffect(() => {
+    const el = ref.current;
+    if (el) el.scrollTop = el.scrollHeight;
+  }, [ref, triggerKey]);
+}
+
 export function QaTab({
   groupStatus,
   messages,
@@ -61,15 +73,31 @@ export function QaTab({
   const [bluffOptions, setBluffOptions] = useState<[string, string, string]>(['', '', '']);
   const [bluffLieIndex, setBluffLieIndex] = useState<number>(2);
   const [promptCatIdx, setPromptCatIdx] = useState(0);
+  const [showStarters, setShowStarters] = useState(false);
+
+  const toRecipientListRef = useRef<HTMLDivElement | null>(null);
+  const fromSantaListRef = useRef<HTMLDivElement | null>(null);
 
   const visibleMessages = useMemo(() => messages.filter((m) => !m.isArchived), [messages]);
   const toRecipientThread = useMemo(
-    () => visibleMessages.filter((m) => m.perspective === 'TO_RECIPIENT'),
+    () => sortQaMessagesChronologically(visibleMessages.filter((m) => m.perspective === 'TO_RECIPIENT')),
     [visibleMessages]
   );
   const fromSantaThread = useMemo(
-    () => visibleMessages.filter((m) => m.perspective === 'FROM_SANTA'),
+    () => sortQaMessagesChronologically(visibleMessages.filter((m) => m.perspective === 'FROM_SANTA')),
     [visibleMessages]
+  );
+
+  const lastRecipientMsgId = toRecipientThread[toRecipientThread.length - 1]?.id ?? '';
+  const lastSantaMsgId = fromSantaThread[fromSantaThread.length - 1]?.id ?? '';
+
+  useAutoScrollBottom(
+    toRecipientListRef,
+    `${groupStatus}:${toRecipientThread.length}:${lastRecipientMsgId}`
+  );
+  useAutoScrollBottom(
+    fromSantaListRef,
+    `${groupStatus}:${fromSantaThread.length}:${lastSantaMsgId}`
   );
 
   const unreadRecipient = toRecipientThread.filter((m) => !m.isRead && m.senderRole !== 'ME').length;
@@ -77,7 +105,7 @@ export function QaTab({
 
   if (groupStatus === 'OPEN') {
     return (
-      <div className="cozy-window rounded-2xl p-8 text-center max-w-lg mx-auto space-y-2">
+      <div className="cozy-window rounded-2xl p-8 text-center max-w-lg mx-auto my-auto space-y-2">
         <p className="font-mono text-xs text-amber">CHAT LOCKED</p>
         <h2 className="font-display text-xl font-bold text-cream">Secret Chat opens after the draw</h2>
         <p className="text-xs text-muted">
@@ -126,6 +154,7 @@ export function QaTab({
   const renderMessageCard = (msg: QaMessageView, peerLabel: string, allowReplyShortcut = false) => {
     const mine = msg.senderRole === 'ME';
     const vibe = msg.vibeTag && msg.vibeTag !== 'CLASSIC' ? VIBE_BY_ID[msg.vibeTag] : null;
+    const timeLabel = formatQaTime(msg.createdAt);
     const isBluff = msg.kind === 'BLUFF' && (msg.meta?.options?.length ?? 0) === 3;
     const isWrappedClue = msg.kind === 'CLUE' && msg.meta?.wrapped && !msg.meta?.revealed;
     const isDare = msg.kind === 'DARE';
@@ -168,6 +197,9 @@ export function QaTab({
               <span className="px-1.5 py-0.5 rounded bg-amber/15 border border-amber/45 font-mono text-[9px] text-amber">
                 2 TRUTHS · 1 LIE
               </span>
+            )}
+            {timeLabel && (
+              <span className="ml-auto font-mono text-[9px] text-muted/75">{timeLabel}</span>
             )}
           </div>
 
@@ -263,48 +295,49 @@ export function QaTab({
   const activePromptGroup = QA_PROMPT_GROUPS[promptCatIdx] ?? QA_PROMPT_GROUPS[0];
 
   return (
-    <div className="grid grid-cols-1 lg:grid-cols-2 gap-4">
+    <div className="lg:flex-1 lg:min-h-0 grid grid-cols-1 lg:grid-cols-2 gap-3.5">
       {/* Ask Your Match */}
       <section
         onMouseEnter={() => {
           if (unreadRecipient > 0) void onMarkThreadRead('TO_RECIPIENT');
         }}
-        className="rounded-2xl border border-rim bg-[#141816] p-4 flex flex-col justify-between min-h-[380px] gap-3"
+        className="min-h-0 lg:h-full rounded-2xl border border-rim bg-[#141816] p-3.5 flex flex-col gap-2.5"
       >
-        <div>
-          <div className="flex items-center justify-between pb-3 border-b border-rim">
-            <div>
-              <h3 className="font-display text-base font-semibold text-cream">Ask Your Match</h3>
-              <p className="text-xs text-muted">
-                Send questions, wrapped clues, 2 Truths &amp; 1 Lie, or dares
-              </p>
-            </div>
-            {unreadRecipient > 0 && (
-              <button
-                type="button"
-                onClick={() => void onMarkThreadRead('TO_RECIPIENT')}
-                className="px-2 py-0.5 rounded-md bg-berry/20 border border-berry/40 font-mono text-[10px] text-berry"
-              >
-                {unreadRecipient} new
-              </button>
-            )}
+        <div className="shrink-0 flex items-center justify-between pb-2.5 border-b border-rim">
+          <div>
+            <h3 className="font-display text-base font-semibold text-cream">Ask Your Match</h3>
+            <p className="text-xs text-muted">
+              Send questions, wrapped clues, 2 Truths &amp; 1 Lie, or dares
+            </p>
           </div>
-
-          <div className="py-3 space-y-2.5 max-h-56 overflow-y-auto cozy-scroll pr-1">
-            {toRecipientThread.length === 0 ? (
-              <p className="text-xs text-muted">
-                No messages yet. Pick a Santa Voice &amp; drop a question, clue, or bluff below!
-              </p>
-            ) : (
-              toRecipientThread.map((msg) => renderMessageCard(msg, 'Your Match'))
-            )}
-          </div>
+          {unreadRecipient > 0 && (
+            <button
+              type="button"
+              onClick={() => void onMarkThreadRead('TO_RECIPIENT')}
+              className="px-2 py-0.5 rounded-md bg-berry/20 border border-berry/40 font-mono text-[10px] text-berry shrink-0"
+            >
+              {unreadRecipient} new
+            </button>
+          )}
         </div>
 
-        <div className="space-y-2.5 pt-3 border-t border-rim">
+        <div
+          ref={toRecipientListRef}
+          className="flex-1 min-h-[140px] max-h-64 lg:min-h-[72px] lg:max-h-none overflow-y-auto cozy-scroll pr-1 py-1 space-y-2.5"
+        >
+          {toRecipientThread.length === 0 ? (
+            <p className="text-xs text-muted">
+              No messages yet. Pick a Santa Voice &amp; drop a question, clue, or bluff below!
+            </p>
+          ) : (
+            toRecipientThread.map((msg) => renderMessageCard(msg, 'Your Match'))
+          )}
+        </div>
+
+        <div className="shrink-0 space-y-2 pt-2.5 border-t border-rim">
           {/* Santa Voice Selector */}
           <div className="flex flex-wrap items-center gap-1">
-            <span className="font-mono text-[10px] text-muted mr-1">VOICE:</span>
+            <span className="font-mono text-[10px] text-muted mr-0.5">VOICE:</span>
             {SANTA_VIBES.map((v) => {
               const active = vibeTag === v.id;
               return (
@@ -312,7 +345,7 @@ export function QaTab({
                   key={v.id}
                   type="button"
                   onClick={() => setVibeTag(v.id)}
-                  className={`px-2 py-0.5 rounded-md border font-mono text-[10px] transition-colors ${
+                  className={`px-1.5 py-0.5 rounded-md border font-mono text-[10px] transition-colors ${
                     active ? v.toneClass : 'border-rim/60 text-muted hover:text-cream'
                   }`}
                 >
@@ -322,27 +355,42 @@ export function QaTab({
             })}
           </div>
 
-          {/* Card Type Switcher */}
-          <div className="flex flex-wrap gap-1">
-            {COMPOSE_MODES.map((m) => (
+          {/* Card Type Switcher + Starters Toggle */}
+          <div className="flex flex-wrap items-center justify-between gap-1.5">
+            <div className="flex flex-wrap gap-1">
+              {COMPOSE_MODES.map((m) => (
+                <button
+                  key={m.id}
+                  type="button"
+                  onClick={() => setComposeMode(m.id)}
+                  className={`px-2 py-1 rounded-lg font-mono text-[10px] font-semibold transition-colors ${
+                    composeMode === m.id
+                      ? 'hw-key-berry text-white'
+                      : 'hw-key text-muted hover:text-cream'
+                  }`}
+                >
+                  {m.label}
+                </button>
+              ))}
+            </div>
+            {composeMode !== 'BLUFF' && (
               <button
-                key={m.id}
                 type="button"
-                onClick={() => setComposeMode(m.id)}
-                className={`px-2.5 py-1 rounded-lg font-mono text-[10px] font-semibold transition-colors ${
-                  composeMode === m.id
-                    ? 'hw-key-berry text-white'
-                    : 'hw-key text-muted hover:text-cream'
+                onClick={() => setShowStarters((prev) => !prev)}
+                className={`px-2 py-1 rounded-lg border font-mono text-[10px] transition-colors ${
+                  showStarters
+                    ? 'border-warmFrame/60 bg-warmFrame/15 text-warmFrame'
+                    : 'border-rim/70 text-muted hover:text-cream'
                 }`}
               >
-                {m.label}
+                {showStarters ? 'Ideas ▾' : 'Ideas ▸'}
               </button>
-            ))}
+            )}
           </div>
 
-          {/* Contextual Starters */}
-          {composeMode === 'TEXT' && (
-            <div className="space-y-1.5">
+          {/* Contextual Starters (collapsible so composer stays visible) */}
+          {showStarters && composeMode === 'TEXT' && (
+            <div className="space-y-1">
               <div className="flex items-center gap-2">
                 {QA_PROMPT_GROUPS.map((grp, idx) => (
                   <button
@@ -357,13 +405,16 @@ export function QaTab({
                   </button>
                 ))}
               </div>
-              <div className="flex flex-wrap gap-1.5">
+              <div className="flex flex-wrap gap-1">
                 {activePromptGroup.prompts.map((prompt) => (
                   <button
                     key={prompt}
                     type="button"
-                    onClick={() => setToRecipientDraft(prompt)}
-                    className="px-2.5 py-1 rounded-lg hw-key text-[11px] text-muted hover:text-cream"
+                    onClick={() => {
+                      setToRecipientDraft(prompt);
+                      setShowStarters(false);
+                    }}
+                    className="px-2 py-0.5 rounded-md hw-key text-[10px] text-muted hover:text-cream"
                   >
                     {prompt}
                   </button>
@@ -372,14 +423,17 @@ export function QaTab({
             </div>
           )}
 
-          {composeMode === 'CLUE' && (
-            <div className="flex flex-wrap gap-1.5">
+          {showStarters && composeMode === 'CLUE' && (
+            <div className="flex flex-wrap gap-1">
               {CLUE_STARTERS.map((starter) => (
                 <button
                   key={starter}
                   type="button"
-                  onClick={() => setToRecipientDraft(starter)}
-                  className="px-2.5 py-1 rounded-lg hw-key text-[11px] text-warmFrame/90 hover:text-cream text-left"
+                  onClick={() => {
+                    setToRecipientDraft(starter);
+                    setShowStarters(false);
+                  }}
+                  className="px-2 py-0.5 rounded-md hw-key text-[10px] text-warmFrame/90 hover:text-cream text-left"
                 >
                   {starter}
                 </button>
@@ -387,14 +441,17 @@ export function QaTab({
             </div>
           )}
 
-          {composeMode === 'DARE' && (
-            <div className="flex flex-wrap gap-1.5">
+          {showStarters && composeMode === 'DARE' && (
+            <div className="flex flex-wrap gap-1">
               {DARE_STARTERS.map((starter) => (
                 <button
                   key={starter}
                   type="button"
-                  onClick={() => setToRecipientDraft(starter)}
-                  className="px-2.5 py-1 rounded-lg hw-key text-[11px] text-berry/90 hover:text-cream text-left"
+                  onClick={() => {
+                    setToRecipientDraft(starter);
+                    setShowStarters(false);
+                  }}
+                  className="px-2 py-0.5 rounded-md hw-key text-[10px] text-berry/90 hover:text-cream text-left"
                 >
                   {starter}
                 </button>
@@ -404,7 +461,7 @@ export function QaTab({
 
           {/* Composer Form */}
           {composeMode === 'BLUFF' ? (
-            <form onSubmit={submitRecipientMessage} className="space-y-2">
+            <form onSubmit={submitRecipientMessage} className="space-y-1.5">
               <p className="text-[11px] text-muted">
                 Write 3 facts about yourself—mark which one is the <strong>LIE</strong>:
               </p>
@@ -413,7 +470,7 @@ export function QaTab({
                   <button
                     type="button"
                     onClick={() => setBluffLieIndex(idx)}
-                    className={`px-2 py-1.5 rounded-lg border font-mono text-[10px] shrink-0 ${
+                    className={`px-2 py-1 rounded-lg border font-mono text-[10px] shrink-0 ${
                       bluffLieIndex === idx
                         ? 'bg-berry/25 border-berry text-berry font-bold'
                         : 'bg-screen border-rim text-muted hover:text-cream'
@@ -436,14 +493,14 @@ export function QaTab({
                       setBluffOptions(next);
                     }}
                     placeholder={`Statement #${idx + 1}…`}
-                    className="flex-1 px-2.5 py-1.5 rounded-xl bg-screen border border-rim text-xs text-cream"
+                    className="flex-1 px-2.5 py-1 rounded-xl bg-screen border border-rim text-xs text-cream"
                   />
                 </div>
               ))}
               <button
                 type="submit"
                 disabled={sending}
-                className="w-full py-2 rounded-xl hw-key-berry text-white font-mono text-xs font-bold disabled:opacity-50"
+                className="w-full py-1.5 rounded-xl hw-key-berry text-white font-mono text-xs font-bold disabled:opacity-50"
               >
                 SEND 2 TRUTHS &amp; 1 LIE
               </button>
@@ -484,39 +541,40 @@ export function QaTab({
         onMouseEnter={() => {
           if (unreadSanta > 0) void onMarkThreadRead('FROM_SANTA');
         }}
-        className="rounded-2xl border border-rim bg-[#141816] p-4 flex flex-col justify-between min-h-[380px] gap-3"
+        className="min-h-0 lg:h-full rounded-2xl border border-rim bg-[#141816] p-3.5 flex flex-col gap-2.5"
       >
-        <div>
-          <div className="flex items-center justify-between pb-3 border-b border-rim">
-            <div>
-              <h3 className="font-display text-base font-semibold text-cream">From Your Santa</h3>
-              <p className="text-xs text-muted">Unwrap clues, spot bluffs, and reply anonymously</p>
-            </div>
-            {unreadSanta > 0 && (
-              <button
-                type="button"
-                onClick={() => void onMarkThreadRead('FROM_SANTA')}
-                className="px-2 py-0.5 rounded-md bg-pine/20 border border-pine/40 font-mono text-[10px] text-pineGlow"
-              >
-                {unreadSanta} new
-              </button>
-            )}
+        <div className="shrink-0 flex items-center justify-between pb-2.5 border-b border-rim">
+          <div>
+            <h3 className="font-display text-base font-semibold text-cream">From Your Santa</h3>
+            <p className="text-xs text-muted">Unwrap clues, spot bluffs, and reply anonymously</p>
           </div>
-
-          <div className="py-3 space-y-2.5 max-h-64 overflow-y-auto cozy-scroll pr-1">
-            {fromSantaThread.length === 0 ? (
-              <p className="text-xs text-muted">
-                No notes or clues from your Santa yet. Stay tuned!
-              </p>
-            ) : (
-              fromSantaThread.map((msg) => renderMessageCard(msg, 'Your Santa', true))
-            )}
-          </div>
+          {unreadSanta > 0 && (
+            <button
+              type="button"
+              onClick={() => void onMarkThreadRead('FROM_SANTA')}
+              className="px-2 py-0.5 rounded-md bg-pine/20 border border-pine/40 font-mono text-[10px] text-pineGlow shrink-0"
+            >
+              {unreadSanta} new
+            </button>
+          )}
         </div>
 
-        <div className="space-y-2 pt-3 border-t border-rim">
+        <div
+          ref={fromSantaListRef}
+          className="flex-1 min-h-[140px] max-h-64 lg:min-h-[72px] lg:max-h-none overflow-y-auto cozy-scroll pr-1 py-1 space-y-2.5"
+        >
+          {fromSantaThread.length === 0 ? (
+            <p className="text-xs text-muted">
+              No notes or clues from your Santa yet. Stay tuned!
+            </p>
+          ) : (
+            fromSantaThread.map((msg) => renderMessageCard(msg, 'Your Santa', true))
+          )}
+        </div>
+
+        <div className="shrink-0 space-y-2 pt-2.5 border-t border-rim">
           <div className="flex flex-wrap items-center gap-1">
-            <span className="font-mono text-[10px] text-muted mr-1">VIBE:</span>
+            <span className="font-mono text-[10px] text-muted mr-0.5">VIBE:</span>
             {SANTA_VIBES.map((v) => {
               const active = replyVibeTag === v.id;
               return (
@@ -524,7 +582,7 @@ export function QaTab({
                   key={v.id}
                   type="button"
                   onClick={() => setReplyVibeTag(v.id)}
-                  className={`px-2 py-0.5 rounded-md border font-mono text-[10px] transition-colors ${
+                  className={`px-1.5 py-0.5 rounded-md border font-mono text-[10px] transition-colors ${
                     active ? v.toneClass : 'border-rim/60 text-muted hover:text-cream'
                   }`}
                 >

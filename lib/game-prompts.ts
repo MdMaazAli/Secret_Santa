@@ -161,3 +161,45 @@ export function parseQaMetaJson(raw?: string | null): QaMessageMeta | null {
     return null;
   }
 }
+
+/**
+ * Deduplicates Q&A messages by id and orders them strictly oldest -> newest
+ * so unordered DynamoDB/AppSync list & observeQuery snapshots stay in chat sync.
+ */
+export function sortQaMessagesChronologically<
+  T extends { id: string; createdAt?: string | null },
+>(items: readonly T[]): T[] {
+  const byId = new Map<string, { item: T; index: number }>();
+  items.forEach((item, index) => {
+    const existing = byId.get(item.id);
+    byId.set(item.id, { item, index: existing ? existing.index : index });
+  });
+
+  return Array.from(byId.values())
+    .sort((a, b) => {
+      const ta = a.item.createdAt ? Date.parse(a.item.createdAt) : Number.NaN;
+      const tb = b.item.createdAt ? Date.parse(b.item.createdAt) : Number.NaN;
+      const aValid = Number.isFinite(ta);
+      const bValid = Number.isFinite(tb);
+
+      if (aValid && bValid && ta !== tb) {
+        return ta - tb;
+      }
+      if (aValid !== bValid) {
+        return aValid ? -1 : 1;
+      }
+      return a.index - b.index;
+    })
+    .map((entry) => entry.item);
+}
+
+/** Formats an ISO timestamp as HH:MM for message headers, or returns null when absent/invalid. */
+export function formatQaTime(createdAt?: string | null): string | null {
+  if (!createdAt) return null;
+  const ms = Date.parse(createdAt);
+  if (!Number.isFinite(ms)) return null;
+  return new Date(ms).toLocaleTimeString([], {
+    hour: '2-digit',
+    minute: '2-digit',
+  });
+}

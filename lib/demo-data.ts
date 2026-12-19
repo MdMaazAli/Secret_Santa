@@ -479,6 +479,7 @@ export function appendDemoQaMessage(
 
   if (!peerUserId) return state;
   const stamp = Date.now();
+  const createdAt = new Date(stamp).toISOString();
   const kind: QaMessageKind = options?.kind ?? 'TEXT';
   const vibeTag: SantaVibeId = options?.vibeTag ?? 'CLASSIC';
   const pairKey = kind === 'BLUFF' ? `pair-${stamp}` : null;
@@ -509,6 +510,7 @@ export function appendDemoQaMessage(
     body,
     isRead: true,
     isArchived: false,
+    createdAt,
   };
 
   const theirs: DemoQaMessage = {
@@ -524,6 +526,7 @@ export function appendDemoQaMessage(
     body,
     isRead: false,
     isArchived: false,
+    createdAt,
   };
 
   return {

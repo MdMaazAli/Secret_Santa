@@ -198,7 +198,13 @@ export function RightFilesWindow({
       </div>
 
       {/* Folder Body (inner scroll only) */}
-      <div className="flex-1 min-h-0 overflow-y-auto cozy-scroll p-4 sm:p-5 flex flex-col justify-between gap-4">
+      <div
+        className={`flex-1 min-h-0 p-4 flex flex-col gap-4 ${
+          activeTab === 'qa'
+            ? 'overflow-y-auto lg:overflow-hidden cozy-scroll'
+            : 'overflow-y-auto cozy-scroll sm:p-5 justify-between'
+        }`}
+      >
         {activeTab === 'lobby' && (
           <>
             {/* Daily Icebreaker / Group Poll Card */}

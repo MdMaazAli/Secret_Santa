@@ -15,7 +15,11 @@ import {
   runDemoDraw,
   type DemoState,
 } from '@/lib/demo-data';
-import { parseIcebreakersJson, parseQaMetaJson } from '@/lib/game-prompts';
+import {
+  parseIcebreakersJson,
+  parseQaMetaJson,
+  sortQaMessagesChronologically,
+} from '@/lib/game-prompts';
 import type {
   ExclusionView,
   GiftStatus,
@@ -125,7 +129,7 @@ function mapQaItems(
   items: Schema['QaMessage']['type'][],
   userId: string
 ): QaMessageView[] {
-  return items
+  const mapped = items
     .filter((q) => q.viewerUserId === userId)
     .map((q) => ({
       id: q.id,
@@ -141,6 +145,23 @@ function mapQaItems(
       isArchived: q.isArchived ?? false,
       createdAt: q.createdAt,
     }));
+  return sortQaMessagesChronologically(mapped);
+}
+
+async function fetchAllPages<T>(
+  fetchPage: (nextToken?: string | null) => Promise<{
+    data?: T[] | null;
+    nextToken?: string | null;
+  }>
+): Promise<T[]> {
+  const items: T[] = [];
+  let token: string | null | undefined = undefined;
+  do {
+    const res = await fetchPage(token);
+    if (res.data) items.push(...res.data);
+    token = res.nextToken;
+  } while (token);
+  return items;
 }
 
 export function SecretSantaApp() {
@@ -287,6 +308,26 @@ export function SecretSantaApp() {
     }
   }, []);
 
+  const refreshLiveQa = useCallback(
+    async (groupId: string) => {
+      if (!cognitoSub) return;
+      try {
+        const client = getAmplifyClient();
+        const items = await fetchAllPages((nextToken) =>
+          client.models.QaMessage.list({
+            filter: { groupId: { eq: groupId } },
+            limit: 500,
+            nextToken,
+          })
+        );
+        setLiveQa(mapQaItems(items, cognitoSub));
+      } catch (err) {
+        console.warn('Could not refresh Q&A messages:', getAmplifyErrorMessage(err));
+      }
+    },
+    [cognitoSub]
+  );
+
   const refreshLiveGroupData = useCallback(
     async (groupId: string) => {
       if (!cognitoSub) return;
@@ -297,7 +338,13 @@ export function SecretSantaApp() {
         client.models.MemberSecret.list({ filter: { groupId: { eq: groupId } } }),
         client.models.Exclusion.list({ filter: { groupId: { eq: groupId } } }),
         client.models.WishlistItem.list({ filter: { groupId: { eq: groupId } } }),
-        client.models.QaMessage.list({ filter: { groupId: { eq: groupId } } }),
+        fetchAllPages((nextToken) =>
+          client.models.QaMessage.list({
+            filter: { groupId: { eq: groupId } },
+            limit: 500,
+            nextToken,
+          })
+        ),
       ]);
 
       if (groupRes.status === 'fulfilled' && groupRes.value.data) {
@@ -323,8 +370,8 @@ export function SecretSantaApp() {
       if (wishRes.status === 'fulfilled' && wishRes.value.data) {
         setLiveWishlist(mapWishlistItems(wishRes.value.data, cognitoSub));
       }
-      if (qaRes.status === 'fulfilled' && qaRes.value.data) {
-        setLiveQa(mapQaItems(qaRes.value.data, cognitoSub));
+      if (qaRes.status === 'fulfilled') {
+        setLiveQa(mapQaItems(qaRes.value, cognitoSub));
       }
     },
     [cognitoSub, refreshLiveMatch]
@@ -429,6 +476,19 @@ export function SecretSantaApp() {
       subAssignment.unsubscribe();
     };
   }, [isDemoMode, cognitoSub, liveGroupId, refreshLiveGroupData, refreshLiveMatch]);
+
+  useEffect(() => {
+    if (isDemoMode || !cognitoSub || !liveGroupId || activeTab !== 'qa') return;
+    const syncTimer = setTimeout(() => {
+      void refreshLiveQa(liveGroupId);
+    }, 0);
+    const onFocus = () => void refreshLiveQa(liveGroupId);
+    window.addEventListener('focus', onFocus);
+    return () => {
+      clearTimeout(syncTimer);
+      window.removeEventListener('focus', onFocus);
+    };
+  }, [isDemoMode, cognitoSub, liveGroupId, activeTab, refreshLiveQa]);
 
   const group = isDemoMode ? demoState.group : liveGroup;
   const members = isDemoMode ? demoState.members : liveMembers;
@@ -829,7 +889,7 @@ export function SecretSantaApp() {
       });
       if (errors?.length) throw new Error(getAmplifyErrorMessage({ errors }));
       showToast('Sent!', 'success');
-      void refreshLiveGroupData(group.id);
+      await refreshLiveQa(group.id);
     } catch (err) {
       showToast(getAmplifyErrorMessage(err, 'Failed to send'), 'error');
     } finally {
@@ -861,7 +921,7 @@ export function SecretSantaApp() {
         data.wasCorrect ? 'Nice catch — you spotted the lie!' : 'Fooled! That one was actually true.',
         data.wasCorrect ? 'success' : undefined
       );
-      if (group) void refreshLiveGroupData(group.id);
+      if (group) void refreshLiveQa(group.id);
     } catch (err) {
       showToast(getAmplifyErrorMessage(err, 'Could not check bluff'), 'error');
     } finally {
