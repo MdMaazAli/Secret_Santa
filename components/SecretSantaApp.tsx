@@ -9,6 +9,8 @@ import type { Schema } from '@/amplify/data/resource';
 import {
   appendDemoQaMessage,
   createInitialDemoState,
+  getDemoExchangeReveal,
+  getDemoGroupPulse,
   getDemoMatchDetails,
   guessDemoQaBluff,
   repairDemoDropout,
@@ -23,6 +25,7 @@ import {
 import type {
   ExclusionView,
   GiftStatus,
+  GroupPulseView,
   GroupView,
   MatchDetailsView,
   MemberSecretView,
@@ -31,6 +34,7 @@ import type {
   QaMessageMeta,
   QaMessageView,
   QaPerspective,
+  RevealPairView,
   SantaVibeId,
   TabId,
   WishlistItemView,
@@ -189,6 +193,8 @@ export function SecretSantaApp() {
   const [liveWishlist, setLiveWishlist] = useState<WishlistItemView[]>([]);
   const [liveQa, setLiveQa] = useState<QaMessageView[]>([]);
   const [liveMatch, setLiveMatch] = useState<MatchDetailsView | null>(null);
+  const [livePulse, setLivePulse] = useState<GroupPulseView | null>(null);
+  const [liveReveal, setLiveReveal] = useState<RevealPairView[]>([]);
   const [loadingMatch, setLoadingMatch] = useState(false);
 
   const [demoState, setDemoState] = useState<DemoState>(() => createInitialDemoState());
@@ -324,6 +330,44 @@ export function SecretSantaApp() {
     return promise;
   }, []);
 
+  const refreshLivePulse = useCallback(async (groupId: string) => {
+    try {
+      const client = getAmplifyClient();
+      const { data, errors } = await client.queries.getGroupPulse({ groupId });
+      if (errors?.length || !data?.ok) return;
+      setLivePulse({
+        totalCount: data.totalCount,
+        pendingCount: data.pendingCount,
+        orderedCount: data.orderedCount,
+        shippedCount: data.shippedCount,
+        deliveredCount: data.deliveredCount,
+        incomingGiftStatus: (data.incomingGiftStatus as GiftStatus | null) ?? null,
+      });
+    } catch (err) {
+      console.warn('getGroupPulse error', getAmplifyErrorMessage(err));
+    }
+  }, []);
+
+  const refreshLiveReveal = useCallback(async (groupId: string) => {
+    try {
+      const client = getAmplifyClient();
+      const { data, errors } = await client.queries.getExchangeReveal({ groupId });
+      if (errors?.length || !data?.ok) return;
+      const pairs = (data.pairs ?? [])
+        .filter((p): p is NonNullable<typeof p> => Boolean(p))
+        .map((p) => ({
+          giverMemberId: p.giverMemberId,
+          giverName: p.giverName,
+          receiverMemberId: p.receiverMemberId,
+          receiverName: p.receiverName,
+          giftStatus: (p.giftStatus as GiftStatus) ?? 'PENDING',
+        }));
+      setLiveReveal(pairs);
+    } catch (err) {
+      console.warn('getExchangeReveal error', getAmplifyErrorMessage(err));
+    }
+  }, []);
+
   const refreshLiveQa = useCallback(
     async (groupId: string) => {
       if (!cognitoSub) return;
@@ -385,9 +429,17 @@ export function SecretSantaApp() {
         lastGroupStatusRef.current = mapped.group.status;
         if (mapped.group.status === 'DRAWN') {
           void refreshLiveMatch(mapped.group.id);
+          void refreshLivePulse(mapped.group.id);
+          setLiveReveal([]);
+        } else if (mapped.group.status === 'COMPLETED') {
+          void refreshLiveMatch(mapped.group.id);
+          void refreshLivePulse(mapped.group.id);
+          void refreshLiveReveal(mapped.group.id);
         } else {
           lastAssignmentSigRef.current = null;
           setLiveMatch(null);
+          setLivePulse(null);
+          setLiveReveal([]);
         }
       }
       if (membersRes.status === 'fulfilled') {
@@ -407,7 +459,7 @@ export function SecretSantaApp() {
         setLiveQa(mapQaItems(qaRes.value, cognitoSub));
       }
     },
-    [cognitoSub, refreshLiveMatch]
+    [cognitoSub, refreshLiveMatch, refreshLivePulse, refreshLiveReveal]
   );
 
   useEffect(() => {
@@ -437,10 +489,20 @@ export function SecretSantaApp() {
         if (mapped.group.status === 'DRAWN') {
           if (prevStatus !== 'DRAWN') {
             void refreshLiveMatch(mapped.group.id);
+            void refreshLivePulse(mapped.group.id);
+            setLiveReveal([]);
+          }
+        } else if (mapped.group.status === 'COMPLETED') {
+          if (prevStatus !== 'COMPLETED') {
+            void refreshLiveMatch(mapped.group.id);
+            void refreshLivePulse(mapped.group.id);
+            void refreshLiveReveal(mapped.group.id);
           }
         } else {
           lastAssignmentSigRef.current = null;
           setLiveMatch(null);
+          setLivePulse(null);
+          setLiveReveal([]);
         }
       },
       error: onSubError('Group'),
@@ -521,7 +583,15 @@ export function SecretSantaApp() {
       subQa.unsubscribe();
       subAssignment.unsubscribe();
     };
-  }, [isDemoMode, cognitoSub, liveGroupId, refreshLiveGroupData, refreshLiveMatch]);
+  }, [
+    isDemoMode,
+    cognitoSub,
+    liveGroupId,
+    refreshLiveGroupData,
+    refreshLiveMatch,
+    refreshLivePulse,
+    refreshLiveReveal,
+  ]);
 
   useEffect(() => {
     if (isDemoMode || !cognitoSub || !liveGroupId || activeTab !== 'qa') return;
@@ -568,10 +638,22 @@ export function SecretSantaApp() {
 
   const currentMatch = useMemo(() => {
     if (isDemoMode) {
-      return demoState.group.status === 'DRAWN' ? getDemoMatchDetails(demoState) : null;
+      return demoState.group.status === 'DRAWN' || demoState.group.status === 'COMPLETED'
+        ? getDemoMatchDetails(demoState)
+        : null;
     }
     return liveMatch;
   }, [isDemoMode, demoState, liveMatch]);
+
+  const currentPulse = useMemo(() => {
+    if (isDemoMode) return getDemoGroupPulse(demoState);
+    return livePulse;
+  }, [isDemoMode, demoState, livePulse]);
+
+  const currentReveal = useMemo(() => {
+    if (isDemoMode) return getDemoExchangeReveal(demoState);
+    return liveReveal;
+  }, [isDemoMode, demoState, liveReveal]);
 
   const matchedMember = useMemo(() => {
     if (!currentMatch) return null;
@@ -681,6 +763,29 @@ export function SecretSantaApp() {
       void refreshLiveGroupData(group.id);
     } catch (err) {
       showToast(getAmplifyErrorMessage(err, 'Unable to draw names.'), 'error');
+    } finally {
+      setBusyAction(null);
+    }
+  };
+
+  const handleCompleteExchange = async () => {
+    setBusyAction('completeExchange');
+    try {
+      if (isDemoMode) {
+        setDemoState((s) => ({ ...s, group: { ...s.group, status: 'COMPLETED' } }));
+        showToast('Exchange complete! All Santas are revealed.', 'success');
+        return;
+      }
+      if (!group) return;
+      const client = getAmplifyClient();
+      const { data, errors } = await client.mutations.completeExchange({ groupId: group.id });
+      if (errors?.length || !data?.ok) {
+        throw new Error(errors?.[0]?.message || data?.message || 'Could not complete exchange');
+      }
+      showToast('Exchange complete! All Santas are revealed.', 'success');
+      void refreshLiveGroupData(group.id);
+    } catch (err) {
+      showToast(getAmplifyErrorMessage(err, 'Could not complete exchange'), 'error');
     } finally {
       setBusyAction(null);
     }
@@ -797,10 +902,12 @@ export function SecretSantaApp() {
         showToast(getAmplifyErrorMessage({ errors }), 'error');
         return;
       }
-      await client.models.Member.update({
-        id: currentMember.id,
-        wishlistCount: myWishlist.length + 1,
+      const { errors: syncErrors } = await client.mutations.syncMyWishlistCount({
+        groupId: group.id,
       });
+      if (syncErrors?.length) {
+        console.warn('Wishlist count sync warning:', getAmplifyErrorMessage({ errors: syncErrors }));
+      }
       void refreshLiveGroupData(group.id);
       showToast('Added to your list!', 'success');
     } catch (err) {
@@ -827,11 +934,10 @@ export function SecretSantaApp() {
     try {
       const client = getAmplifyClient();
       await client.models.WishlistItem.delete({ id: itemId });
-      await client.models.Member.update({
-        id: currentMember.id,
-        wishlistCount: Math.max(0, myWishlist.length - 1),
-      });
-      if (group) void refreshLiveGroupData(group.id);
+      if (group) {
+        await client.mutations.syncMyWishlistCount({ groupId: group.id });
+        void refreshLiveGroupData(group.id);
+      }
       showToast('Removed item.');
     } catch (err) {
       showToast(getAmplifyErrorMessage(err, 'Could not remove item'), 'error');
@@ -870,13 +976,13 @@ export function SecretSantaApp() {
     setLiveMatch((prev) =>
       prev && prev.assignmentId === payload.assignmentId
         ? {
-            ...prev,
-            giftStatus: payload.giftStatus ?? prev.giftStatus,
-            revealedAt:
-              payload.markRevealed && !prev.revealedAt ? new Date().toISOString() : prev.revealedAt,
-            reassignedNotice: payload.clearNotice ? null : prev.reassignedNotice,
-            updatedAtLabel: nowLabel,
-          }
+          ...prev,
+          giftStatus: payload.giftStatus ?? prev.giftStatus,
+          revealedAt:
+            payload.markRevealed && !prev.revealedAt ? new Date().toISOString() : prev.revealedAt,
+          reassignedNotice: payload.clearNotice ? null : prev.reassignedNotice,
+          updatedAtLabel: nowLabel,
+        }
         : prev
     );
 
@@ -891,6 +997,8 @@ export function SecretSantaApp() {
       if (errors?.length) {
         showToast(getAmplifyErrorMessage({ errors }), 'error');
         if (group) void refreshLiveMatch(group.id);
+      } else if (group) {
+        void refreshLivePulse(group.id);
       }
     } catch (err) {
       showToast(getAmplifyErrorMessage(err, 'Could not update gift status'), 'error');
@@ -1025,16 +1133,18 @@ export function SecretSantaApp() {
     }
 
     try {
+      if (!group) return;
       const client = getAmplifyClient();
-      const { errors } = await client.models.Member.update({
-        id: currentMember.id,
-        icebreakersJson: JSON.stringify(nextIcebreakers),
+      const { data, errors } = await client.mutations.saveIcebreaker({
+        groupId: group.id,
+        promptId,
+        answer: trimmed.slice(0, 120),
       });
-      if (errors?.length) {
-        showToast(getAmplifyErrorMessage({ errors }), 'error');
+      if (errors?.length || !data?.ok) {
+        showToast(getAmplifyErrorMessage({ errors }, 'Could not save answer'), 'error');
         return;
       }
-      if (group) void refreshLiveGroupData(group.id);
+      void refreshLiveGroupData(group.id);
       showToast('Icebreaker saved to your friend card!', 'success');
     } catch (err) {
       showToast(getAmplifyErrorMessage(err, 'Could not save answer'), 'error');
@@ -1085,11 +1195,11 @@ export function SecretSantaApp() {
         members: s.members.map((m) =>
           m.id === currentMember.id
             ? {
-                ...m,
-                displayName: payload.displayName,
-                city: payload.city,
-                householdTag: payload.householdTag || null,
-              }
+              ...m,
+              displayName: payload.displayName,
+              city: payload.city,
+              householdTag: payload.householdTag || null,
+            }
             : m
         ),
         secrets: {
@@ -1106,13 +1216,18 @@ export function SecretSantaApp() {
     }
 
     try {
+      if (!group) return;
       const client = getAmplifyClient();
-      await client.models.Member.update({
-        id: currentMember.id,
+      const { data, errors } = await client.mutations.updateMyProfile({
+        groupId: group.id,
         displayName: payload.displayName,
         city: payload.city,
         householdTag: payload.householdTag || null,
       });
+      if (errors?.length || !data?.ok) {
+        showToast(getAmplifyErrorMessage({ errors }, 'Failed to save changes'), 'error');
+        return;
+      }
       if (liveSecret?.id) {
         await client.models.MemberSecret.update({
           id: liveSecret.id,
@@ -1120,7 +1235,7 @@ export function SecretSantaApp() {
           fullAddress: payload.fullAddress || null,
         });
       }
-      if (group) void refreshLiveGroupData(group.id);
+      void refreshLiveGroupData(group.id);
       showToast('Saved!', 'success');
     } catch (err) {
       showToast(getAmplifyErrorMessage(err, 'Failed to save changes'), 'error');
@@ -1136,6 +1251,8 @@ export function SecretSantaApp() {
     setLiveWishlist([]);
     setLiveQa([]);
     setLiveMatch(null);
+    setLivePulse(null);
+    setLiveReveal([]);
   }, []);
 
   if (hasAmplifyOutputs && !authChecked) {
@@ -1279,9 +1396,12 @@ export function SecretSantaApp() {
                   currentMember={currentMember}
                   match={currentMatch}
                   matchedMember={matchedMember}
+                  pulse={currentPulse}
+                  revealPairs={currentReveal}
                   loadingMatch={loadingMatch}
                   busyAction={busyAction}
                   onRunDraw={handleRunDraw}
+                  onCompleteExchange={handleCompleteExchange}
                   onResetDraw={handleResetDraw}
                   onUpdateBudget={handleUpdateBudget}
                   onOpenInvite={() => setInviteModalOpen(true)}

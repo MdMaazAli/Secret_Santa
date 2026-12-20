@@ -809,6 +809,212 @@ export const handler = async (event: AmplifyFunctionEvent) => {
       };
     }
 
+    case 'completeExchange': {
+      const groupId = String(args.groupId ?? '');
+      const { data: group } = await client.models.Group.get({ id: groupId });
+      if (!group) throw new Error('GROUP_NOT_FOUND');
+      if (group.hostUserId !== callerSub) {
+        throw new Error('FORBIDDEN: Only host can reveal all Santas.');
+      }
+      if (group.status !== 'DRAWN') {
+        throw new Error('INVALID_STATE: Group must be in DRAWN state to complete.');
+      }
+
+      await client.models.Group.update({
+        id: groupId,
+        status: 'COMPLETED',
+      });
+
+      return {
+        ok: true,
+        assignedCount: null,
+        affectedCount: null,
+        strategy: 'COMPLETED',
+        message: 'Exchange complete! Full Santa chain is now unlocked.',
+      };
+    }
+
+    case 'getExchangeReveal': {
+      const groupId = String(args.groupId ?? '');
+      const [{ data: group }, members, assignments] = await Promise.all([
+        client.models.Group.get({ id: groupId }),
+        listAll((nextToken) => client.models.Member.listMembersByGroup({ groupId }, { nextToken })),
+        listAll((nextToken) =>
+          client.models.Assignment.listAssignmentsByGroup({ groupId }, { nextToken })
+        ),
+      ]);
+
+      if (!group) throw new Error('GROUP_NOT_FOUND');
+      if (!members.some((m) => m.userId === callerSub)) {
+        throw new Error('FORBIDDEN: Not a member of this group.');
+      }
+      if (group.status !== 'COMPLETED') {
+        throw new Error('FORBIDDEN: Reveal is locked until the host completes the exchange.');
+      }
+
+      const nameById = new Map(members.map((m) => [m.id, m.displayName]));
+      return {
+        ok: true,
+        pairs: assignments.map((a) => ({
+          giverMemberId: a.giverMemberId,
+          giverName: nameById.get(a.giverMemberId) ?? 'Friend',
+          receiverMemberId: a.receiverMemberId,
+          receiverName: nameById.get(a.receiverMemberId) ?? 'Friend',
+          giftStatus: a.giftStatus ?? 'PENDING',
+        })),
+      };
+    }
+
+    case 'getGroupPulse': {
+      const groupId = String(args.groupId ?? '');
+      const [members, assignments] = await Promise.all([
+        listAll((nextToken) => client.models.Member.listMembersByGroup({ groupId }, { nextToken })),
+        listAll((nextToken) =>
+          client.models.Assignment.listAssignmentsByGroup({ groupId }, { nextToken })
+        ),
+      ]);
+
+      const callerMember = members.find((m) => m.userId === callerSub);
+      if (!callerMember) {
+        throw new Error('FORBIDDEN: Not a member of this group.');
+      }
+
+      let pendingCount = 0;
+      let orderedCount = 0;
+      let shippedCount = 0;
+      let deliveredCount = 0;
+      let incomingGiftStatus: string | null = null;
+
+      for (const a of assignments) {
+        const status = a.giftStatus ?? 'PENDING';
+        if (status === 'ORDERED') orderedCount++;
+        else if (status === 'SHIPPED') shippedCount++;
+        else if (status === 'DELIVERED') deliveredCount++;
+        else pendingCount++;
+
+        if (a.receiverMemberId === callerMember.id) {
+          incomingGiftStatus = status;
+        }
+      }
+
+      return {
+        ok: true,
+        totalCount: assignments.length,
+        pendingCount,
+        orderedCount,
+        shippedCount,
+        deliveredCount,
+        incomingGiftStatus,
+      };
+    }
+
+    case 'updateMyProfile': {
+      const groupId = String(args.groupId ?? '');
+      const displayName = String(args.displayName ?? '').trim();
+      const city = String(args.city ?? '').trim();
+      const householdTag = args.householdTag ? String(args.householdTag).trim() : null;
+
+      if (!displayName || !city) {
+        throw new Error('INVALID_INPUT: Display name and city are required.');
+      }
+
+      const callerMembers = await listAll((nextToken) =>
+        client.models.Member.listMembersByGroup(
+          { groupId },
+          { filter: { userId: { eq: callerSub } }, nextToken }
+        )
+      );
+      const callerMember = callerMembers[0];
+      if (!callerMember) throw new Error('FORBIDDEN: Not a member of this group.');
+
+      await client.models.Member.update({
+        id: callerMember.id,
+        displayName,
+        city,
+        householdTag,
+      });
+
+      return {
+        ok: true,
+        message: 'Profile updated.',
+      };
+    }
+
+    case 'saveIcebreaker': {
+      const groupId = String(args.groupId ?? '');
+      const promptId = String(args.promptId ?? '').trim();
+      const answer = String(args.answer ?? '').trim().slice(0, 120);
+
+      if (!/^[a-zA-Z0-9_-]{1,40}$/.test(promptId) || !answer) {
+        throw new Error('INVALID_INPUT: Prompt ID and answer are required.');
+      }
+
+      const callerMembers = await listAll((nextToken) =>
+        client.models.Member.listMembersByGroup(
+          { groupId },
+          { filter: { userId: { eq: callerSub } }, nextToken }
+        )
+      );
+      const callerMember = callerMembers[0];
+      if (!callerMember) throw new Error('FORBIDDEN: Not a member of this group.');
+
+      let existing: Record<string, string> = {};
+      if (callerMember.icebreakersJson) {
+        try {
+          const parsed = JSON.parse(callerMember.icebreakersJson) as Record<string, unknown>;
+          if (parsed && typeof parsed === 'object' && !Array.isArray(parsed)) {
+            for (const [k, v] of Object.entries(parsed)) {
+              if (typeof v === 'string' && v.trim()) existing[k] = v.trim();
+            }
+          }
+        } catch {
+          existing = {};
+        }
+      }
+
+      existing[promptId] = answer;
+      await client.models.Member.update({
+        id: callerMember.id,
+        icebreakersJson: JSON.stringify(existing),
+      });
+
+      return {
+        ok: true,
+        message: 'Icebreaker saved.',
+      };
+    }
+
+    case 'syncMyWishlistCount': {
+      const groupId = String(args.groupId ?? '');
+      const [callerMembers, wishlistItems] = await Promise.all([
+        listAll((nextToken) =>
+          client.models.Member.listMembersByGroup(
+            { groupId },
+            { filter: { userId: { eq: callerSub } }, nextToken }
+          )
+        ),
+        listAll((nextToken) =>
+          client.models.WishlistItem.list({
+            filter: { groupId: { eq: groupId }, userId: { eq: callerSub } },
+            nextToken,
+          })
+        ),
+      ]);
+
+      const callerMember = callerMembers[0];
+      if (!callerMember) throw new Error('FORBIDDEN: Not a member of this group.');
+
+      await client.models.Member.update({
+        id: callerMember.id,
+        wishlistCount: wishlistItems.length,
+      });
+
+      return {
+        ok: true,
+        message: 'Wishlist count synced.',
+      };
+    }
+
     default:
       throw new Error(`UNKNOWN_OPERATION: ${fieldName}`);
   }

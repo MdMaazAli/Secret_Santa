@@ -109,3 +109,20 @@ export interface MemberSecretView {
   pinCode?: string | null;
   fullAddress?: string | null;
 }
+
+export interface GroupPulseView {
+  totalCount: number;
+  pendingCount: number;
+  orderedCount: number;
+  shippedCount: number;
+  deliveredCount: number;
+  incomingGiftStatus: GiftStatus | null;
+}
+
+export interface RevealPairView {
+  giverMemberId: string;
+  giverName: string;
+  receiverMemberId: string;
+  receiverName: string;
+  giftStatus: GiftStatus;
+}

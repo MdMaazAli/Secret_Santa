@@ -5,7 +5,14 @@ import { useAmbient } from '../layout/AmbientCanvases';
 import { PixelAvatar } from '../hardware/PixelAvatar';
 import { HolidayScreensaver, type ScreensaverTheme } from './HolidayScreensaver';
 import { ICEBREAKER_PROMPTS } from '@/lib/game-prompts';
-import type { GiftStatus, GroupView, MatchDetailsView, MemberView } from '@/lib/types';
+import type {
+  GiftStatus,
+  GroupPulseView,
+  GroupView,
+  MatchDetailsView,
+  MemberView,
+  RevealPairView,
+} from '@/lib/types';
 
 interface LeftCozyWindowProps {
   group: GroupView;
@@ -13,9 +20,12 @@ interface LeftCozyWindowProps {
   currentMember: MemberView | null;
   match: MatchDetailsView | null;
   matchedMember?: MemberView | null;
+  pulse?: GroupPulseView | null;
+  revealPairs?: RevealPairView[];
   loadingMatch: boolean;
   busyAction: string | null;
   onRunDraw: () => Promise<void>;
+  onCompleteExchange: () => Promise<void>;
   onResetDraw: () => Promise<void>;
   onUpdateBudget: (budgetInr: number) => Promise<void>;
   onOpenInvite: () => void;
@@ -45,9 +55,12 @@ export function LeftCozyWindow({
   currentMember,
   match,
   matchedMember,
+  pulse,
+  revealPairs = [],
   loadingMatch,
   busyAction,
   onRunDraw,
+  onCompleteExchange,
   onResetDraw,
   onUpdateBudget,
   onOpenInvite,
@@ -99,13 +112,27 @@ export function LeftCozyWindow({
       )
     : 0;
   const currentStep = STEPS[activeIdx] ?? STEPS[0];
-  const barPct = group.status === 'OPEN' ? 0 : !match?.revealedAt ? 10 : currentStep.pct;
+  const barPct =
+    group.status === 'OPEN'
+      ? 0
+      : group.status === 'COMPLETED'
+        ? 100
+        : !match?.revealedAt
+          ? 10
+          : currentStep.pct;
 
   const cycleNextStep = async () => {
     if (!match || !match.revealedAt) return;
     const next = STEPS[(activeIdx + 1) % STEPS.length];
     await onUpdateStatus({ assignmentId: match.assignmentId, giftStatus: next.id });
     showToast(`Gift status: ${next.label}`, 'success');
+  };
+
+  const STATUS_TEXT: Record<GiftStatus, string> = {
+    PENDING: 'Not yet ordered',
+    ORDERED: 'Ordered',
+    SHIPPED: 'Shipped',
+    DELIVERED: 'Arrived',
   };
 
   return (
@@ -117,9 +144,11 @@ export function LeftCozyWindow({
             <span className="w-1.5 h-1.5 rounded-full bg-white/85" />
             {leftTab === 'screensaver'
               ? 'merry_xmas.scr'
-              : group.status === 'DRAWN'
-                ? 'your_match.santa'
-                : 'gift_lobby.santa'}
+              : group.status === 'COMPLETED'
+                ? 'reveal_chain.santa'
+                : group.status === 'DRAWN'
+                  ? 'your_match.santa'
+                  : 'gift_lobby.santa'}
           </span>
 
           <div
@@ -152,7 +181,11 @@ export function LeftCozyWindow({
                   : 'text-muted hover:text-cream'
               }`}
             >
-              {group.status === 'DRAWN' ? 'Match' : 'Lobby'}
+              {group.status === 'COMPLETED'
+                ? 'Reveal'
+                : group.status === 'DRAWN'
+                  ? 'Match'
+                  : 'Lobby'}
             </button>
           </div>
         </div>
@@ -293,6 +326,70 @@ export function LeftCozyWindow({
                 </p>
               </div>
             </>
+          ) : group.status === 'COMPLETED' ? (
+            <div className="flex-1 flex flex-col justify-between gap-4">
+              <div>
+                <span className="inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-full bg-amber/15 border border-amber/40 font-mono text-[10px] text-amber">
+                  <span className="w-1.5 h-1.5 rounded-full led-amber" />
+                  EXCHANGE COMPLETE
+                </span>
+                <h2 className="mt-2 font-display text-2xl font-bold text-cream">
+                  Full Santa Reveal
+                </h2>
+                <p className="mt-0.5 text-xs text-muted">
+                  The exchange is wrapped up! Here is who bought for whom:
+                </p>
+              </div>
+
+              <div className="space-y-1.5 max-h-56 overflow-y-auto cozy-scroll pr-1">
+                {revealPairs.length === 0 ? (
+                  <p className="text-xs text-muted">Loading reveal chain…</p>
+                ) : (
+                  revealPairs.map((pair) => {
+                    const isMyGive = pair.giverMemberId === currentMember?.id;
+                    const isMySanta = pair.receiverMemberId === currentMember?.id;
+                    return (
+                      <div
+                        key={`${pair.giverMemberId}-${pair.receiverMemberId}`}
+                        className={`rounded-xl border px-3 py-2 flex items-center justify-between gap-2 text-xs ${
+                          isMySanta
+                            ? 'bg-pine/15 border-pine/45'
+                            : isMyGive
+                              ? 'bg-berry/15 border-berry/45'
+                              : 'bg-screen/80 border-rim'
+                        }`}
+                      >
+                        <div className="min-w-0 truncate">
+                          <span className="font-semibold text-cream">
+                            {pair.giverName}
+                            {isMyGive ? ' (You)' : ''}
+                          </span>
+                          <span className="mx-1.5 text-amber font-mono">→</span>
+                          <span className="font-semibold text-cream">
+                            {pair.receiverName}
+                            {isMySanta ? ' (You)' : ''}
+                          </span>
+                        </div>
+                        <span className="font-mono text-[10px] text-muted shrink-0">
+                          {isMySanta ? 'YOUR SANTA' : STATUS_TEXT[pair.giftStatus]}
+                        </span>
+                      </div>
+                    );
+                  })
+                )}
+              </div>
+
+              {isHost && (
+                <button
+                  type="button"
+                  disabled={busyAction !== null}
+                  onClick={onResetDraw}
+                  className="w-full py-2 rounded-xl hw-key text-cream font-mono text-xs font-semibold"
+                >
+                  Start New Round
+                </button>
+              )}
+            </div>
           ) : loadingMatch || !match ? (
             <div className="flex-1 flex items-center justify-center text-xs font-mono text-muted">
               {loadingMatch ? 'Loading your match…' : 'No match found for your account.'}
@@ -313,6 +410,20 @@ export function LeftCozyWindow({
               {match.reassignedNotice && (
                 <div className="px-3 py-2 rounded-xl bg-amber/15 border border-amber/40 text-amber text-xs">
                   {match.reassignedNotice}
+                </div>
+              )}
+
+              {pulse && (
+                <div className="w-full max-w-xs rounded-xl bg-screen/80 border border-rim px-3 py-2 text-[11px] space-y-1">
+                  <div className="font-mono text-[10px] text-muted">
+                    GROUP PULSE · {pulse.orderedCount + pulse.shippedCount + pulse.deliveredCount}/
+                    {pulse.totalCount} ORDERED · {pulse.shippedCount + pulse.deliveredCount} SHIPPED
+                  </div>
+                  {pulse.incomingGiftStatus && pulse.incomingGiftStatus !== 'PENDING' && (
+                    <div className="text-pineGlow font-medium">
+                      Your Santa marked your gift: {STATUS_TEXT[pulse.incomingGiftStatus]}!
+                    </div>
+                  )}
                 </div>
               )}
 
@@ -446,7 +557,29 @@ export function LeftCozyWindow({
                 )}
 
               {/* Clickable Gift Status Pills */}
-              <div className="grid grid-cols-4 gap-1.5">
+              <div className="space-y-2">
+                {pulse && (
+                  <div className="rounded-xl bg-screen/70 border border-rim px-3 py-2 flex flex-wrap items-center justify-between gap-2 text-[10px] font-mono">
+                    <span className="text-muted">
+                      PULSE: {pulse.orderedCount + pulse.shippedCount + pulse.deliveredCount}/
+                      {pulse.totalCount} ORDERED · {pulse.shippedCount + pulse.deliveredCount}{' '}
+                      SHIPPED
+                    </span>
+                    {pulse.incomingGiftStatus && (
+                      <span
+                        className={
+                          pulse.incomingGiftStatus === 'PENDING'
+                            ? 'text-amber'
+                            : 'text-pineGlow'
+                        }
+                      >
+                        TO YOU: {STATUS_TEXT[pulse.incomingGiftStatus].toUpperCase()}
+                      </span>
+                    )}
+                  </div>
+                )}
+
+                <div className="grid grid-cols-4 gap-1.5">
                 {STEPS.map((step) => {
                   const active = step.id === match.giftStatus;
                   return (
@@ -468,6 +601,7 @@ export function LeftCozyWindow({
                     </button>
                   );
                 })}
+                </div>
               </div>
             </div>
           )}
@@ -486,12 +620,16 @@ export function LeftCozyWindow({
                   ? isHost
                     ? onRunDraw
                     : undefined
-                  : !match?.revealedAt
-                    ? handleOpenMatch
-                    : cycleNextStep
+                  : group.status === 'COMPLETED'
+                    ? undefined
+                    : !match?.revealedAt
+                      ? handleOpenMatch
+                      : cycleNextStep
             }
             disabled={
-              leftTab === 'match' && group.status === 'OPEN' && (!isHost || activeCount < 2)
+              leftTab === 'match' &&
+              ((group.status === 'OPEN' && (!isHost || activeCount < 2)) ||
+                group.status === 'COMPLETED')
             }
             title={
               leftTab === 'screensaver'
@@ -556,14 +694,28 @@ export function LeftCozyWindow({
             CHAT
           </button>
           {leftTab === 'match' && isHost && group.status === 'DRAWN' && (
-            <button
-              type="button"
-              disabled={busyAction !== null}
-              onClick={onResetDraw}
-              className="px-2 py-0.5 rounded bg-panel border border-rim font-mono text-[10px] text-berry hover:border-berry/60"
-            >
-              RESET
-            </button>
+            <>
+              <button
+                type="button"
+                disabled={busyAction !== null}
+                onClick={async () => {
+                  fireConfetti();
+                  await onCompleteExchange();
+                }}
+                className="px-2 py-0.5 rounded bg-pine/15 border border-pine/45 font-mono text-[10px] text-pineGlow hover:bg-pine/25"
+                title="Complete round and reveal all Santas"
+              >
+                REVEAL ALL
+              </button>
+              <button
+                type="button"
+                disabled={busyAction !== null}
+                onClick={onResetDraw}
+                className="px-2 py-0.5 rounded bg-panel border border-rim font-mono text-[10px] text-berry hover:border-berry/60"
+              >
+                RESET
+              </button>
+            </>
           )}
         </div>
       </div>

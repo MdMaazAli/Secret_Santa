@@ -45,9 +45,9 @@ const schema = a
         index('groupId').queryField('listMembersByGroup'),
       ])
       .authorization((allow) => [
+        // All Member writes go exclusively through santa-engine Lambda IAM role
+        // so members cannot escalate their own role or tamper with isActive.
         allow.ownersDefinedIn('memberUserIds').identityClaim('sub').to(['read']),
-        allow.ownerDefinedIn('userId').identityClaim('sub').to(['update']),
-        allow.ownerDefinedIn('hostUserId').identityClaim('sub').to(['update']),
       ]),
 
     MemberSecret: a
@@ -199,6 +199,34 @@ const schema = a
       wasCorrect: a.boolean().required(),
     }),
 
+    SimpleActionResult: a.customType({
+      ok: a.boolean().required(),
+      message: a.string(),
+    }),
+
+    GroupPulseResult: a.customType({
+      ok: a.boolean().required(),
+      totalCount: a.integer().required(),
+      pendingCount: a.integer().required(),
+      orderedCount: a.integer().required(),
+      shippedCount: a.integer().required(),
+      deliveredCount: a.integer().required(),
+      incomingGiftStatus: a.string(),
+    }),
+
+    RevealPair: a.customType({
+      giverMemberId: a.id().required(),
+      giverName: a.string().required(),
+      receiverMemberId: a.id().required(),
+      receiverName: a.string().required(),
+      giftStatus: a.string().required(),
+    }),
+
+    ExchangeRevealResult: a.customType({
+      ok: a.boolean().required(),
+      pairs: a.ref('RevealPair').array(),
+    }),
+
     // Custom Lambda-backed queries & mutations
     createExchangeGroup: a
       .mutation()
@@ -297,6 +325,57 @@ const schema = a
         guessedIndex: a.integer().required(),
       })
       .returns(a.ref('QaBluffResult'))
+      .authorization((allow) => [allow.authenticated()])
+      .handler(a.handler.function(santaEngine)),
+
+    completeExchange: a
+      .mutation()
+      .arguments({ groupId: a.id().required() })
+      .returns(a.ref('DrawActionResult'))
+      .authorization((allow) => [allow.authenticated()])
+      .handler(a.handler.function(santaEngine)),
+
+    getExchangeReveal: a
+      .query()
+      .arguments({ groupId: a.id().required() })
+      .returns(a.ref('ExchangeRevealResult'))
+      .authorization((allow) => [allow.authenticated()])
+      .handler(a.handler.function(santaEngine)),
+
+    getGroupPulse: a
+      .query()
+      .arguments({ groupId: a.id().required() })
+      .returns(a.ref('GroupPulseResult'))
+      .authorization((allow) => [allow.authenticated()])
+      .handler(a.handler.function(santaEngine)),
+
+    updateMyProfile: a
+      .mutation()
+      .arguments({
+        groupId: a.id().required(),
+        displayName: a.string().required(),
+        city: a.string().required(),
+        householdTag: a.string(),
+      })
+      .returns(a.ref('SimpleActionResult'))
+      .authorization((allow) => [allow.authenticated()])
+      .handler(a.handler.function(santaEngine)),
+
+    saveIcebreaker: a
+      .mutation()
+      .arguments({
+        groupId: a.id().required(),
+        promptId: a.string().required(),
+        answer: a.string().required(),
+      })
+      .returns(a.ref('SimpleActionResult'))
+      .authorization((allow) => [allow.authenticated()])
+      .handler(a.handler.function(santaEngine)),
+
+    syncMyWishlistCount: a
+      .mutation()
+      .arguments({ groupId: a.id().required() })
+      .returns(a.ref('SimpleActionResult'))
       .authorization((allow) => [allow.authenticated()])
       .handler(a.handler.function(santaEngine)),
   })

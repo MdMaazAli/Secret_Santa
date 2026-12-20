@@ -6,6 +6,7 @@ import {
 import type {
   ExclusionView,
   GiftStatus,
+  GroupPulseView,
   GroupView,
   MatchDetailsView,
   MemberSecretView,
@@ -14,6 +15,7 @@ import type {
   QaMessageMeta,
   QaMessageView,
   QaPerspective,
+  RevealPairView,
   SantaVibeId,
   WishlistItemView,
 } from './types';
@@ -567,4 +569,46 @@ export function guessDemoQaBluff(
     nextState: { ...state, qaMessages },
     wasCorrect,
   };
+}
+
+export function getDemoGroupPulse(state: DemoState): GroupPulseView | null {
+  if (state.group.status === 'OPEN' || state.assignments.length === 0) return null;
+  const currentMember = state.members.find((m) => m.userId === state.currentUserId);
+  let pendingCount = 0;
+  let orderedCount = 0;
+  let shippedCount = 0;
+  let deliveredCount = 0;
+  let incomingGiftStatus: GiftStatus | null = null;
+
+  for (const a of state.assignments) {
+    if (a.giftStatus === 'ORDERED') orderedCount++;
+    else if (a.giftStatus === 'SHIPPED') shippedCount++;
+    else if (a.giftStatus === 'DELIVERED') deliveredCount++;
+    else pendingCount++;
+
+    if (currentMember && a.receiverMemberId === currentMember.id) {
+      incomingGiftStatus = a.giftStatus;
+    }
+  }
+
+  return {
+    totalCount: state.assignments.length,
+    pendingCount,
+    orderedCount,
+    shippedCount,
+    deliveredCount,
+    incomingGiftStatus,
+  };
+}
+
+export function getDemoExchangeReveal(state: DemoState): RevealPairView[] {
+  if (state.group.status !== 'COMPLETED') return [];
+  const nameById = new Map(state.members.map((m) => [m.id, m.displayName]));
+  return state.assignments.map((a) => ({
+    giverMemberId: a.giverMemberId,
+    giverName: nameById.get(a.giverMemberId) ?? 'Friend',
+    receiverMemberId: a.receiverMemberId,
+    receiverName: nameById.get(a.receiverMemberId) ?? 'Friend',
+    giftStatus: a.giftStatus,
+  }));
 }
