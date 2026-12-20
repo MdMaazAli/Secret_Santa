@@ -3,7 +3,7 @@
 > **Event:** Winter Hacks (Bharat Builds Tour · Dec 17–20, 2026) · AWS Builder Center × WeMakeDevs  
 > **Live App:** https://main.dmp9swqhtnen1.amplifyapp.com  
 > **GitHub Repository:** https://github.com/MdMaazAli/Secret_Santa  
-> **Demo Video (`< 3 min`):** _(Add YouTube Public/Unlisted link upon submission)_  
+> **Demo Video (`< 3 min`):** https://www.youtube.com/watch?v=hB1_WZh-a6I  
 > **Team:** Sourabh Kumar (Leader) · Utsav Kumar · Ritesh Ranjan · MD Maaz Ali Haider
 
 **Secret Santa, Sorted** is a multi-city Secret Santa exchange platform built with **Next.js 16**, **React 19**, **Tailwind CSS v4**, and **AWS Amplify Gen 2** (**Amazon Cognito**, **AWS AppSync**, **Amazon DynamoDB**, and **AWS Lambda**).
