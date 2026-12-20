@@ -1414,6 +1414,7 @@ export function SecretSantaApp() {
               <RightFilesWindow
                 activeTab={activeTab}
                 onSelectTab={setActiveTab}
+                isDemoMode={isDemoMode}
                 group={group}
                 members={members}
                 exclusions={exclusions}

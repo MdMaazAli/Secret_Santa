@@ -324,6 +324,9 @@ export function LeftCozyWindow({
                 <p className="text-[11px] text-muted text-center">
                   Only you will see who you drew. Not even the host can peek.
                 </p>
+                <p className="font-mono text-[9px] text-muted/80 text-center">
+                  AWS Amplify Gen 2 · Cognito sub · AppSync · DynamoDB · santa-engine Lambda
+                </p>
               </div>
             </>
           ) : group.status === 'COMPLETED' ? (
@@ -436,6 +439,9 @@ export function LeftCozyWindow({
               >
                 {sealing ? 'Opening…' : 'Open Match'}
               </button>
+              <p className="font-mono text-[9px] text-muted/80">
+                Row-locked in DynamoDB · Loaded via getMyMatchDetails Lambda
+              </p>
             </div>
           ) : (
             <div id="revealedMatchCard" className="flex-1 flex flex-col justify-between gap-4">

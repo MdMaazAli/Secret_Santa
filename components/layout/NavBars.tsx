@@ -14,7 +14,7 @@ const DOCK_ITEMS: { id: TabId; label: string }[] = [
   { id: 'wishlist', label: 'Wishlist' },
   { id: 'match', label: 'Rules' },
   { id: 'qa', label: 'Chat' },
-  { id: 'aws', label: 'Cloud' },
+  { id: 'aws', label: 'AWS Cloud' },
 ];
 
 function DockIcon({ id }: { id: TabId }) {

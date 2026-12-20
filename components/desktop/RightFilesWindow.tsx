@@ -23,6 +23,7 @@ import type {
 interface RightFilesWindowProps {
   activeTab: TabId;
   onSelectTab: (tab: TabId) => void;
+  isDemoMode: boolean;
   group: GroupView;
   members: MemberView[];
   exclusions: ExclusionView[];
@@ -61,12 +62,13 @@ const FOLDERS: { id: TabId; label: string }[] = [
   { id: 'wishlist', label: 'wishlist' },
   { id: 'match', label: 'rules' },
   { id: 'qa', label: 'chat' },
-  { id: 'aws', label: 'cloud' },
+  { id: 'aws', label: 'aws-cloud' },
 ];
 
 export function RightFilesWindow({
   activeTab,
   onSelectTab,
+  isDemoMode,
   group,
   members,
   exclusions,
@@ -589,7 +591,14 @@ export function RightFilesWindow({
           />
         )}
 
-        {activeTab === 'aws' && <AwsArchitectureTab />}
+        {activeTab === 'aws' && (
+          <AwsArchitectureTab
+            isDemoMode={isDemoMode}
+            group={group}
+            currentMember={currentMember}
+            activeCount={activeMembers.length}
+          />
+        )}
         </div>
       </div>
     </section>

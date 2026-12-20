@@ -34,7 +34,7 @@ const WORKSPACES: { id: TabId; label: string }[] = [
   { id: 'wishlist', label: 'Wishlist' },
   { id: 'match', label: 'Rules' },
   { id: 'qa', label: 'Chat' },
-  { id: 'aws', label: 'Cloud' },
+  { id: 'aws', label: 'AWS Cloud' },
 ];
 
 export function Header({
@@ -129,12 +129,18 @@ export function Header({
             {group?.name ?? 'Secret Santa'}
           </span>
 
-          {isDemoMode && (
-            <span className="hidden md:inline-flex items-center gap-1.5 px-2 py-0.5 rounded bg-panel border border-rim font-mono text-[10px] text-amber">
-              <span className="w-1.5 h-1.5 rounded-full led-amber" />
-              SANDBOX
-            </span>
-          )}
+          <button
+            type="button"
+            onClick={() => onSelectTab('aws')}
+            title="Inspect AWS Amplify Gen 2, Cognito, AppSync, DynamoDB & Lambda architecture"
+            className="hidden md:inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded bg-panel hover:border-pine/50 border border-rim font-mono text-[10px] text-cream transition-colors"
+          >
+            <span
+              className={`w-1.5 h-1.5 rounded-full ${isDemoMode ? 'led-amber' : 'led-green'}`}
+            />
+            <span>{isDemoMode ? 'SANDBOX' : 'AWS LIVE'}</span>
+            <span className="text-muted">· Amplify · Cognito · AppSync · Lambda</span>
+          </button>
         </div>
 
         {/* Right: Quick status pills + clock + user */}
