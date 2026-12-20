@@ -4,6 +4,7 @@ import React, { useState } from 'react';
 import { useAmbient } from '../layout/AmbientCanvases';
 import { PixelAvatar } from '../hardware/PixelAvatar';
 import { HolidayScreensaver, type ScreensaverTheme } from './HolidayScreensaver';
+import { SantaRushGame, type RushPhase } from './SantaRushGame';
 import { ICEBREAKER_PROMPTS } from '@/lib/game-prompts';
 import type { GiftStatus, GroupView, MatchDetailsView, MemberView } from '@/lib/types';
 
@@ -11,6 +12,8 @@ interface LeftCozyWindowProps {
   group: GroupView;
   activeCount: number;
   currentMember: MemberView | null;
+  members?: MemberView[];
+  isDemoMode?: boolean;
   match: MatchDetailsView | null;
   matchedMember?: MemberView | null;
   loadingMatch: boolean;
@@ -28,7 +31,7 @@ interface LeftCozyWindowProps {
   }) => Promise<void>;
 }
 
-type LeftScreenTab = 'match' | 'screensaver';
+type LeftScreenTab = 'match' | 'screensaver' | 'game';
 
 const SAVER_THEMES: ScreensaverTheme[] = ['gold', 'pine', 'berry'];
 
@@ -43,6 +46,8 @@ export function LeftCozyWindow({
   group,
   activeCount,
   currentMember,
+  members = [],
+  isDemoMode = false,
   match,
   matchedMember,
   loadingMatch,
@@ -63,6 +68,11 @@ export function LeftCozyWindow({
   const [budgetDraft, setBudgetDraft] = useState(String(group.budgetInr));
   const [leftTab, setLeftTab] = useState<LeftScreenTab>('screensaver');
   const [screensaverPlaying, setScreensaverPlaying] = useState(true);
+  const [rushPhase, setRushPhase] = useState<RushPhase>('title');
+  const [rushPaused, setRushPaused] = useState(false);
+  const [rushMuted, setRushMuted] = useState(false);
+  const [rushPct, setRushPct] = useState(100);
+  const [rushLabel, setRushLabel] = useState('PLAY');
   const [screensaverThemeIdx, setScreensaverThemeIdx] = useState(0);
 
   const screensaverTheme = SAVER_THEMES[screensaverThemeIdx] ?? 'gold';
@@ -117,9 +127,11 @@ export function LeftCozyWindow({
             <span className="w-1.5 h-1.5 rounded-full bg-white/85" />
             {leftTab === 'screensaver'
               ? 'merry_xmas.scr'
-              : group.status === 'DRAWN'
-                ? 'your_match.santa'
-                : 'gift_lobby.santa'}
+              : leftTab === 'game'
+                ? 'santa_rush.rom'
+                : group.status === 'DRAWN'
+                  ? 'your_match.santa'
+                  : 'gift_lobby.santa'}
           </span>
 
           <div
@@ -154,6 +166,20 @@ export function LeftCozyWindow({
             >
               {group.status === 'DRAWN' ? 'Match' : 'Lobby'}
             </button>
+            <button
+              type="button"
+              role="tab"
+              aria-selected={leftTab === 'game'}
+              onClick={() => setLeftTab('game')}
+              className={`inline-flex items-center gap-1.5 px-2.5 py-0.5 rounded-md font-mono text-[10px] transition-colors ${
+                leftTab === 'game'
+                  ? 'bg-amber/15 text-amber font-semibold border border-amber/45'
+                  : 'text-muted hover:text-cream'
+              }`}
+            >
+              <span className="w-1.5 h-1.5 rounded-full led-amber" />
+              Play
+            </button>
           </div>
         </div>
         <div className="flex items-center gap-2 text-muted text-[11px] font-mono select-none shrink-0">
@@ -168,7 +194,7 @@ export function LeftCozyWindow({
       <div className="p-3.5 sm:p-4 flex-1 min-h-0 flex flex-col">
         <div
           className={`cozy-player-frame oled-screen cozy-scroll rounded-xl h-[385px] sm:h-[415px] shrink min-h-0 flex flex-col ${
-            leftTab === 'screensaver'
+            leftTab === 'screensaver' || leftTab === 'game'
               ? 'p-0 overflow-hidden'
               : 'p-5 sm:p-6 overflow-y-auto justify-between gap-5'
           }`}
@@ -181,6 +207,28 @@ export function LeftCozyWindow({
               theme={screensaverTheme}
               onTogglePlaying={() => setScreensaverPlaying((p) => !p)}
               onCycleTheme={cycleScreensaverTheme}
+            />
+          ) : leftTab === 'game' ? (
+            <SantaRushGame
+              group={group}
+              currentMember={currentMember}
+              members={members}
+              isDemoMode={isDemoMode}
+              paused={rushPaused}
+              sfxMuted={rushMuted}
+              onPhaseChange={(nextPhase) => {
+                setRushPhase(nextPhase);
+                if (nextPhase !== 'playing') setRushPaused(false);
+                if (nextPhase === 'title') {
+                  setRushPct(100);
+                  setRushLabel('PLAY');
+                }
+              }}
+              onHudProgress={(pct, label) => {
+                setRushPct(pct);
+                setRushLabel(label);
+              }}
+              onTogglePause={() => setRushPaused((p) => !p)}
             />
           ) : group.status === 'OPEN' ? (
             <>
@@ -482,31 +530,39 @@ export function LeftCozyWindow({
             onClick={
               leftTab === 'screensaver'
                 ? () => setScreensaverPlaying((p) => !p)
-                : group.status === 'OPEN'
-                  ? isHost
-                    ? onRunDraw
-                    : undefined
-                  : !match?.revealedAt
-                    ? handleOpenMatch
-                    : cycleNextStep
+                : leftTab === 'game'
+                  ? () => setRushPaused((p) => !p)
+                  : group.status === 'OPEN'
+                    ? isHost
+                      ? onRunDraw
+                      : undefined
+                    : !match?.revealedAt
+                      ? handleOpenMatch
+                      : cycleNextStep
             }
             disabled={
-              leftTab === 'match' && group.status === 'OPEN' && (!isHost || activeCount < 2)
+              (leftTab === 'match' && group.status === 'OPEN' && (!isHost || activeCount < 2)) ||
+              (leftTab === 'game' && rushPhase !== 'playing')
             }
             title={
               leftTab === 'screensaver'
                 ? screensaverPlaying
                   ? 'Pause holiday display'
                   : 'Play holiday display'
-                : group.status === 'OPEN'
-                  ? 'Draw Names'
-                  : !match?.revealedAt
-                    ? 'Open Match'
-                    : 'Advance gift status'
+                : leftTab === 'game'
+                  ? rushPaused
+                    ? 'Resume Santa Rush'
+                    : 'Pause Santa Rush'
+                  : group.status === 'OPEN'
+                    ? 'Draw Names'
+                    : !match?.revealedAt
+                      ? 'Open Match'
+                      : 'Advance gift status'
             }
             className="text-cream hover:text-pineGlow disabled:opacity-40 transition-colors"
           >
-            {leftTab === 'screensaver' && screensaverPlaying ? (
+            {(leftTab === 'screensaver' && screensaverPlaying) ||
+            (leftTab === 'game' && rushPhase === 'playing' && !rushPaused) ? (
               <svg className="w-4 h-4" viewBox="0 0 24 24" fill="currentColor">
                 <rect x="6" y="5" width="4" height="14" rx="1" />
                 <rect x="14" y="5" width="4" height="14" rx="1" />
@@ -524,6 +580,11 @@ export function LeftCozyWindow({
                 className="h-full bg-gradient-to-r from-berry via-warmFrame to-pine rounded-full transition-all duration-300"
                 style={{ width: screensaverPlaying ? '100%' : '40%' }}
               />
+            ) : leftTab === 'game' ? (
+              <div
+                className="h-full bg-gradient-to-r from-berry via-warmFrame to-pine rounded-full transition-all duration-200"
+                style={{ width: `${rushPct}%` }}
+              />
             ) : (
               <div
                 className="h-full bg-pine rounded-full transition-all duration-300"
@@ -533,7 +594,13 @@ export function LeftCozyWindow({
           </div>
 
           <span className="font-mono text-[11px] text-cream tabular-nums">
-            {leftTab === 'screensaver' ? (screensaverPlaying ? 'XMAS' : 'HOLD') : `${barPct}%`}
+            {leftTab === 'screensaver'
+              ? screensaverPlaying
+                ? 'XMAS'
+                : 'HOLD'
+              : leftTab === 'game'
+                ? rushLabel
+                : `${barPct}%`}
           </span>
         </div>
 
@@ -546,6 +613,19 @@ export function LeftCozyWindow({
               className="px-2 py-0.5 rounded bg-screen border border-rim font-mono text-[10px] text-pineGlow hover:border-pine/50"
             >
               THEME
+            </button>
+          )}
+          {leftTab === 'game' && (
+            <button
+              type="button"
+              onClick={() => setRushMuted((m) => !m)}
+              className={`px-2 py-0.5 rounded bg-screen border font-mono text-[10px] transition-colors ${
+                rushMuted
+                  ? 'border-rim text-muted hover:text-cream'
+                  : 'border-pine/45 text-pineGlow'
+              }`}
+            >
+              {rushMuted ? 'MUTED' : 'SFX ON'}
             </button>
           )}
           <button
