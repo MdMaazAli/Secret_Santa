@@ -41,6 +41,9 @@ const schema = a
         wishlistCount: a.integer().default(0),
         icebreakersJson: a.string(),
       })
+      .secondaryIndexes((index) => [
+        index('groupId').queryField('listMembersByGroup'),
+      ])
       .authorization((allow) => [
         allow.ownersDefinedIn('memberUserIds').identityClaim('sub').to(['read']),
         allow.ownerDefinedIn('userId').identityClaim('sub').to(['update']),
@@ -102,6 +105,9 @@ const schema = a
         reassignedNotice: a.string(),
         updatedAtLabel: a.string(),
       })
+      .secondaryIndexes((index) => [
+        index('groupId').queryField('listAssignmentsByGroup'),
+      ])
       .authorization((allow) => [
         // ZERO-PEEK RULE: Only the giver can read their own row.
         // All writes happen exclusively through santa-engine Lambda IAM role.
@@ -123,6 +129,9 @@ const schema = a
         isRead: a.boolean().default(false),
         isArchived: a.boolean().default(false),
       })
+      .secondaryIndexes((index) => [
+        index('groupId').queryField('listQaMessagesByGroup'),
+      ])
       .authorization((allow) => [
         // Zero identity fields exposed; each participant reads only their own viewer copy.
         allow.ownerDefinedIn('viewerUserId').identityClaim('sub').to(['read', 'update']),

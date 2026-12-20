@@ -1,6 +1,6 @@
 'use client';
 
-import React, { useCallback, useEffect, useMemo, useState } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { fetchUserAttributes, getCurrentUser, signOut } from 'aws-amplify/auth';
 import { useAmplifyRuntime } from '@/app/providers';
@@ -192,6 +192,9 @@ export function SecretSantaApp() {
   const [loadingMatch, setLoadingMatch] = useState(false);
 
   const [demoState, setDemoState] = useState<DemoState>(() => createInitialDemoState());
+  const inFlightMatchRef = useRef<{ groupId: string; promise: Promise<void> } | null>(null);
+  const lastAssignmentSigRef = useRef<string | null>(null);
+  const lastGroupStatusRef = useRef<string | null>(null);
 
   const [wishlistModalOpen, setWishlistModalOpen] = useState(false);
   const [inviteModalOpen, setInviteModalOpen] = useState(false);
@@ -223,13 +226,12 @@ export function SecretSantaApp() {
 
   const loadLiveMemberships = useCallback(async (userId: string) => {
     const client = getAmplifyClient();
-    const { data, errors } = await client.models.Member.list({
-      filter: { userId: { eq: userId } },
-    });
-    if (errors?.length) {
-      console.warn('Member lookup warning:', getAmplifyErrorMessage({ errors }));
-    }
-    const items = data ?? [];
+    const items = await fetchAllPages((nextToken) =>
+      client.models.Member.list({
+        filter: { userId: { eq: userId } },
+        nextToken,
+      })
+    );
     if (items.length === 0) {
       setLiveGroups([]);
       return [] as UserGroupSummary[];
@@ -270,44 +272,56 @@ export function SecretSantaApp() {
   }, [isDemoMode, cognitoSub, loadLiveMemberships]);
 
   const refreshLiveMatch = useCallback(async (groupId: string) => {
-    setLoadingMatch(true);
-    try {
-      const client = getAmplifyClient();
-      const { data, errors } = await client.queries.getMyMatchDetails({ groupId });
-      if (errors?.length) {
-        throw new Error(errors.map((e) => e.message).join('; '));
-      }
-      if (data?.ok && data.assignmentId && data.receiverMemberId && data.displayName && data.city) {
-        setLiveMatch({
-          assignmentId: data.assignmentId,
-          receiverMemberId: data.receiverMemberId,
-          displayName: data.displayName,
-          city: data.city,
-          pinCode: data.pinCode ?? null,
-          fullAddress: data.fullAddress ?? null,
-          maskedAddress: data.maskedAddress ?? `••• •••••••, ${data.city}`,
-          giftStatus: (data.giftStatus as GiftStatus) ?? 'PENDING',
-          revealedAt: data.revealedAt ?? null,
-          reassignedNotice: data.reassignedNotice ?? null,
-          updatedAtLabel: data.updatedAtLabel ?? null,
-          wishlistItems: (data.wishlistItems ?? [])
-            .filter((w): w is NonNullable<typeof w> => Boolean(w))
-            .map((w) => ({
-              id: w.id,
-              title: w.title,
-              priceInr: w.priceInr,
-              note: w.note ?? null,
-              url: w.url ?? null,
-            })),
-        });
-      } else {
-        setLiveMatch(null);
-      }
-    } catch (err) {
-      console.error('getMyMatchDetails error', err);
-    } finally {
-      setLoadingMatch(false);
+    if (inFlightMatchRef.current?.groupId === groupId) {
+      return inFlightMatchRef.current.promise;
     }
+
+    const promise = (async () => {
+      setLoadingMatch(true);
+      try {
+        const client = getAmplifyClient();
+        const { data, errors } = await client.queries.getMyMatchDetails({ groupId });
+        if (errors?.length) {
+          throw new Error(errors.map((e) => e.message).join('; '));
+        }
+        if (data?.ok && data.assignmentId && data.receiverMemberId && data.displayName && data.city) {
+          setLiveMatch({
+            assignmentId: data.assignmentId,
+            receiverMemberId: data.receiverMemberId,
+            displayName: data.displayName,
+            city: data.city,
+            pinCode: data.pinCode ?? null,
+            fullAddress: data.fullAddress ?? null,
+            maskedAddress: data.maskedAddress ?? `••• •••••••, ${data.city}`,
+            giftStatus: (data.giftStatus as GiftStatus) ?? 'PENDING',
+            revealedAt: data.revealedAt ?? null,
+            reassignedNotice: data.reassignedNotice ?? null,
+            updatedAtLabel: data.updatedAtLabel ?? null,
+            wishlistItems: (data.wishlistItems ?? [])
+              .filter((w): w is NonNullable<typeof w> => Boolean(w))
+              .map((w) => ({
+                id: w.id,
+                title: w.title,
+                priceInr: w.priceInr,
+                note: w.note ?? null,
+                url: w.url ?? null,
+              })),
+          });
+        } else {
+          setLiveMatch(null);
+        }
+      } catch (err) {
+        console.error('getMyMatchDetails error', err);
+      } finally {
+        setLoadingMatch(false);
+        if (inFlightMatchRef.current?.groupId === groupId) {
+          inFlightMatchRef.current = null;
+        }
+      }
+    })();
+
+    inFlightMatchRef.current = { groupId, promise };
+    return promise;
   }, []);
 
   const refreshLiveQa = useCallback(
@@ -316,11 +330,10 @@ export function SecretSantaApp() {
       try {
         const client = getAmplifyClient();
         const items = await fetchAllPages((nextToken) =>
-          client.models.QaMessage.list({
-            filter: { groupId: { eq: groupId } },
-            limit: 500,
-            nextToken,
-          })
+          client.models.QaMessage.listQaMessagesByGroup(
+            { groupId },
+            { limit: 500, nextToken }
+          )
         );
         setLiveQa(mapQaItems(items, cognitoSub));
       } catch (err) {
@@ -336,16 +349,32 @@ export function SecretSantaApp() {
       const client = getAmplifyClient();
       const [groupRes, membersRes, secretRes, exRes, wishRes, qaRes] = await Promise.allSettled([
         client.models.Group.get({ id: groupId }),
-        client.models.Member.list({ filter: { groupId: { eq: groupId } } }),
-        client.models.MemberSecret.list({ filter: { groupId: { eq: groupId } } }),
-        client.models.Exclusion.list({ filter: { groupId: { eq: groupId } } }),
-        client.models.WishlistItem.list({ filter: { groupId: { eq: groupId } } }),
         fetchAllPages((nextToken) =>
-          client.models.QaMessage.list({
+          client.models.Member.listMembersByGroup({ groupId }, { nextToken })
+        ),
+        fetchAllPages((nextToken) =>
+          client.models.MemberSecret.list({
             filter: { groupId: { eq: groupId } },
-            limit: 500,
             nextToken,
           })
+        ),
+        fetchAllPages((nextToken) =>
+          client.models.Exclusion.list({
+            filter: { groupId: { eq: groupId } },
+            nextToken,
+          })
+        ),
+        fetchAllPages((nextToken) =>
+          client.models.WishlistItem.list({
+            filter: { groupId: { eq: groupId } },
+            nextToken,
+          })
+        ),
+        fetchAllPages((nextToken) =>
+          client.models.QaMessage.listQaMessagesByGroup(
+            { groupId },
+            { limit: 500, nextToken }
+          )
         ),
       ]);
 
@@ -353,24 +382,26 @@ export function SecretSantaApp() {
         const mapped = mapGroupItem(groupRes.value.data);
         setLiveMemberUserIds(mapped.memberUserIds);
         setLiveGroup(mapped.group);
+        lastGroupStatusRef.current = mapped.group.status;
         if (mapped.group.status === 'DRAWN') {
           void refreshLiveMatch(mapped.group.id);
         } else {
+          lastAssignmentSigRef.current = null;
           setLiveMatch(null);
         }
       }
-      if (membersRes.status === 'fulfilled' && membersRes.value.data) {
-        setLiveMembers(mapMemberItems(membersRes.value.data));
+      if (membersRes.status === 'fulfilled') {
+        setLiveMembers(mapMemberItems(membersRes.value));
       }
-      if (secretRes.status === 'fulfilled' && secretRes.value.data) {
-        const mappedSecret = mapSecretItem(secretRes.value.data, cognitoSub);
+      if (secretRes.status === 'fulfilled') {
+        const mappedSecret = mapSecretItem(secretRes.value, cognitoSub);
         if (mappedSecret) setLiveSecret(mappedSecret);
       }
-      if (exRes.status === 'fulfilled' && exRes.value.data) {
-        setLiveExclusions(mapExclusionItems(exRes.value.data));
+      if (exRes.status === 'fulfilled') {
+        setLiveExclusions(mapExclusionItems(exRes.value));
       }
-      if (wishRes.status === 'fulfilled' && wishRes.value.data) {
-        setLiveWishlist(mapWishlistItems(wishRes.value.data, cognitoSub));
+      if (wishRes.status === 'fulfilled') {
+        setLiveWishlist(mapWishlistItems(wishRes.value, cognitoSub));
       }
       if (qaRes.status === 'fulfilled') {
         setLiveQa(mapQaItems(qaRes.value, cognitoSub));
@@ -381,6 +412,8 @@ export function SecretSantaApp() {
 
   useEffect(() => {
     if (isDemoMode || !cognitoSub || !liveGroupId) return;
+    lastGroupStatusRef.current = null;
+    lastAssignmentSigRef.current = null;
     const client = getAmplifyClient();
     const onSubError = (label: string) => (err: unknown) => {
       console.warn(`Live sync warning (${label}):`, getAmplifyErrorMessage(err));
@@ -397,11 +430,16 @@ export function SecretSantaApp() {
         const g = items[0];
         if (!g) return;
         const mapped = mapGroupItem(g);
+        const prevStatus = lastGroupStatusRef.current;
+        lastGroupStatusRef.current = mapped.group.status;
         setLiveMemberUserIds(mapped.memberUserIds);
         setLiveGroup(mapped.group);
         if (mapped.group.status === 'DRAWN') {
-          void refreshLiveMatch(mapped.group.id);
+          if (prevStatus !== 'DRAWN') {
+            void refreshLiveMatch(mapped.group.id);
+          }
         } else {
+          lastAssignmentSigRef.current = null;
           setLiveMatch(null);
         }
       },
@@ -458,9 +496,15 @@ export function SecretSantaApp() {
       filter: { groupId: { eq: liveGroupId } },
     }).subscribe({
       next: ({ items }) => {
-        if (items.length > 0) {
-          void refreshLiveMatch(liveGroupId);
+        const mine = items[0];
+        if (mine) {
+          const sig = `${mine.id}|${mine.receiverMemberId}|${mine.giftStatus ?? ''}|${mine.revealedAt ?? ''}|${mine.updatedAtLabel ?? ''}|${mine.reassignedNotice ?? ''}`;
+          if (sig !== lastAssignmentSigRef.current) {
+            lastAssignmentSigRef.current = sig;
+            void refreshLiveMatch(liveGroupId);
+          }
         } else {
+          lastAssignmentSigRef.current = null;
           setLiveMatch(null);
         }
       },

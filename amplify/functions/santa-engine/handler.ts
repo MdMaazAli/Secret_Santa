@@ -179,12 +179,17 @@ export const handler = async (event: AmplifyFunctionEvent) => {
         throw new Error('GROUP_NOT_FOUND: Invalid invite code.');
       }
 
-      const existingMembers = await listAll((nextToken) =>
-        client.models.Member.list({
-          filter: { groupId: { eq: group.id } },
-          nextToken,
-        })
-      );
+      const [existingMembers, existingExclusions] = await Promise.all([
+        listAll((nextToken) =>
+          client.models.Member.listMembersByGroup({ groupId: group.id }, { nextToken })
+        ),
+        listAll((nextToken) =>
+          client.models.Exclusion.list({
+            filter: { groupId: { eq: group.id } },
+            nextToken,
+          })
+        ),
+      ]);
 
       const already = existingMembers.find((m) => m.userId === callerSub);
       if (already) {
@@ -205,47 +210,42 @@ export const handler = async (event: AmplifyFunctionEvent) => {
         new Set([...(group.memberUserIds ?? []).filter((x): x is string => Boolean(x)), callerSub])
       );
 
-      await client.models.Group.update({
-        id: group.id,
-        memberUserIds: nextMemberUserIds,
-      });
+      const [, , , createMemberRes] = await Promise.all([
+        client.models.Group.update({
+          id: group.id,
+          memberUserIds: nextMemberUserIds,
+        }),
+        Promise.all(
+          existingMembers.map((m) =>
+            client.models.Member.update({
+              id: m.id,
+              memberUserIds: nextMemberUserIds,
+            })
+          )
+        ),
+        Promise.all(
+          existingExclusions.map((ex) =>
+            client.models.Exclusion.update({
+              id: ex.id,
+              memberUserIds: nextMemberUserIds,
+            })
+          )
+        ),
+        client.models.Member.create({
+          groupId: group.id,
+          userId: callerSub,
+          hostUserId: group.hostUserId,
+          memberUserIds: nextMemberUserIds,
+          displayName,
+          city,
+          householdTag,
+          role: 'MEMBER',
+          isActive: true,
+          wishlistCount: 0,
+        }),
+      ]);
 
-      await Promise.all(
-        existingMembers.map((m) =>
-          client.models.Member.update({
-            id: m.id,
-            memberUserIds: nextMemberUserIds,
-          })
-        )
-      );
-
-      const existingExclusions = await listAll((nextToken) =>
-        client.models.Exclusion.list({
-          filter: { groupId: { eq: group.id } },
-          nextToken,
-        })
-      );
-      await Promise.all(
-        existingExclusions.map((ex) =>
-          client.models.Exclusion.update({
-            id: ex.id,
-            memberUserIds: nextMemberUserIds,
-          })
-        )
-      );
-
-      const { data: member, errors: memberErrors } = await client.models.Member.create({
-        groupId: group.id,
-        userId: callerSub,
-        hostUserId: group.hostUserId,
-        memberUserIds: nextMemberUserIds,
-        displayName,
-        city,
-        householdTag,
-        role: 'MEMBER',
-        isActive: true,
-        wishlistCount: 0,
-      });
+      const { data: member, errors: memberErrors } = createMemberRes;
       if (memberErrors?.length || !member) {
         throw new Error(memberErrors?.map((e) => e.message).join('; ') || 'FAILED_CREATE_MEMBER');
       }
@@ -273,20 +273,23 @@ export const handler = async (event: AmplifyFunctionEvent) => {
       const { data: group } = await client.models.Group.get({ id: groupId });
       if (!group) throw new Error('GROUP_NOT_FOUND');
       if (group.hostUserId !== callerSub) throw new Error('FORBIDDEN: Only host can run draw.');
-      if (group.status === 'DRAWN') throw new Error('DRAW_ALREADY_RUN: Reset draw first.');
+      if (group.status !== 'OPEN') throw new Error('DRAW_ALREADY_RUN: Reset draw first.');
 
-      const members = await listAll((nextToken) =>
-        client.models.Member.list({
-          filter: { groupId: { eq: groupId } },
-          nextToken,
-        })
-      );
-      const exclusions = await listAll((nextToken) =>
-        client.models.Exclusion.list({
-          filter: { groupId: { eq: groupId } },
-          nextToken,
-        })
-      );
+      const [members, exclusions, existingAssignments] = await Promise.all([
+        listAll((nextToken) => client.models.Member.listMembersByGroup({ groupId }, { nextToken })),
+        listAll((nextToken) =>
+          client.models.Exclusion.list({
+            filter: { groupId: { eq: groupId } },
+            nextToken,
+          })
+        ),
+        listAll((nextToken) =>
+          client.models.Assignment.listAssignmentsByGroup({ groupId }, { nextToken })
+        ),
+      ]);
+      if (existingAssignments.length > 0) {
+        throw new Error('DRAW_ALREADY_RUN: Reset draw first.');
+      }
 
       const pairs = solveConstrainedDraw(
         members.map((m) => ({
@@ -303,8 +306,8 @@ export const handler = async (event: AmplifyFunctionEvent) => {
       );
 
       const memberById = new Map(members.map((m) => [m.id, m]));
-      await Promise.all(
-        pairs.map((p) =>
+      await Promise.all([
+        ...pairs.map((p) =>
           client.models.Assignment.create({
             groupId,
             giverUserId: memberById.get(p.giverMemberId)!.userId,
@@ -312,13 +315,12 @@ export const handler = async (event: AmplifyFunctionEvent) => {
             receiverMemberId: p.receiverMemberId,
             giftStatus: 'PENDING',
           })
-        )
-      );
-
-      await client.models.Group.update({
-        id: groupId,
-        status: 'DRAWN',
-      });
+        ),
+        client.models.Group.update({
+          id: groupId,
+          status: 'DRAWN',
+        }),
+      ]);
 
       return {
         ok: true,
@@ -335,32 +337,25 @@ export const handler = async (event: AmplifyFunctionEvent) => {
       if (!group) throw new Error('GROUP_NOT_FOUND');
       if (group.hostUserId !== callerSub) throw new Error('FORBIDDEN: Only host can reset draw.');
 
-      const assignments = await listAll((nextToken) =>
-        client.models.Assignment.list({
-          filter: { groupId: { eq: groupId } },
-          nextToken,
-        })
-      );
-      await Promise.all(
-        assignments.map((a) => client.models.Assignment.delete({ id: a.id }))
-      );
+      const [assignments, qaMessages] = await Promise.all([
+        listAll((nextToken) =>
+          client.models.Assignment.listAssignmentsByGroup({ groupId }, { nextToken })
+        ),
+        listAll((nextToken) =>
+          client.models.QaMessage.listQaMessagesByGroup({ groupId }, { nextToken })
+        ),
+      ]);
 
-      const qaMessages = await listAll((nextToken) =>
-        client.models.QaMessage.list({
-          filter: { groupId: { eq: groupId } },
-          nextToken,
-        })
-      );
-      await Promise.all(
-        qaMessages
+      await Promise.all([
+        ...assignments.map((a) => client.models.Assignment.delete({ id: a.id })),
+        ...qaMessages
           .filter((m) => !m.isArchived)
-          .map((m) => client.models.QaMessage.update({ id: m.id, isArchived: true }))
-      );
-
-      await client.models.Group.update({
-        id: groupId,
-        status: 'OPEN',
-      });
+          .map((m) => client.models.QaMessage.update({ id: m.id, isArchived: true })),
+        client.models.Group.update({
+          id: groupId,
+          status: 'OPEN',
+        }),
+      ]);
 
       return {
         ok: true,
@@ -385,15 +380,19 @@ export const handler = async (event: AmplifyFunctionEvent) => {
         throw new Error('INVALID_STATE: Draw has not run yet.');
       }
 
-      const [members, exclusions, assignments] = await Promise.all([
+      const [members, exclusions, assignments, qaMessages] = await Promise.all([
+        listAll((nextToken) => client.models.Member.listMembersByGroup({ groupId }, { nextToken })),
         listAll((nextToken) =>
-          client.models.Member.list({ filter: { groupId: { eq: groupId } }, nextToken })
+          client.models.Exclusion.list({
+            filter: { groupId: { eq: groupId } },
+            nextToken,
+          })
         ),
         listAll((nextToken) =>
-          client.models.Exclusion.list({ filter: { groupId: { eq: groupId } }, nextToken })
+          client.models.Assignment.listAssignmentsByGroup({ groupId }, { nextToken })
         ),
         listAll((nextToken) =>
-          client.models.Assignment.list({ filter: { groupId: { eq: groupId } }, nextToken })
+          client.models.QaMessage.listQaMessagesByGroup({ groupId }, { nextToken })
         ),
       ]);
 
@@ -421,18 +420,12 @@ export const handler = async (event: AmplifyFunctionEvent) => {
       );
 
       const nowLabel = formatTimeLabel();
-      await client.models.Member.update({
-        id: droppedMemberId,
-        isActive: false,
-      });
-
       const assignmentByGiver = new Map(assignments.map((a) => [a.giverMemberId, a]));
       const droppedAssignment = assignmentByGiver.get(droppedMemberId);
-      if (droppedAssignment) {
-        await client.models.Assignment.delete({ id: droppedAssignment.id });
-      }
+      const droppedUserId = members.find((m) => m.id === droppedMemberId)?.userId;
 
       const affectedUserIds = new Set<string>();
+      const assignmentUpdates: Promise<unknown>[] = [];
       for (const upd of repair.updated) {
         const existing = assignmentByGiver.get(upd.giverMemberId);
         if (!existing) continue;
@@ -442,33 +435,36 @@ export const handler = async (event: AmplifyFunctionEvent) => {
             ? 'Your previous recipient left the exchange (please cancel prior order if possible). Here is your new match!'
             : 'Your previous recipient left the exchange. Here is your updated match!';
 
-        await client.models.Assignment.update({
-          id: existing.id,
-          receiverMemberId: upd.receiverMemberId,
-          giftStatus: 'PENDING',
-          revealedAt: null,
-          reassignedNotice: notice,
-          updatedAtLabel: nowLabel,
-        });
+        assignmentUpdates.push(
+          client.models.Assignment.update({
+            id: existing.id,
+            receiverMemberId: upd.receiverMemberId,
+            giftStatus: 'PENDING',
+            revealedAt: null,
+            reassignedNotice: notice,
+            updatedAtLabel: nowLabel,
+          })
+        );
       }
 
-      const droppedUserId = members.find((m) => m.id === droppedMemberId)?.userId;
-      const qaMessages = await listAll((nextToken) =>
-        client.models.QaMessage.list({
-          filter: { groupId: { eq: groupId } },
-          nextToken,
-        })
-      );
-      await Promise.all(
-        qaMessages
+      await Promise.all([
+        client.models.Member.update({
+          id: droppedMemberId,
+          isActive: false,
+        }),
+        droppedAssignment
+          ? client.models.Assignment.delete({ id: droppedAssignment.id })
+          : Promise.resolve(),
+        ...assignmentUpdates,
+        ...qaMessages
           .filter(
             (q) =>
               !q.isArchived &&
               (q.viewerUserId === droppedUserId ||
                 (affectedUserIds.has(q.viewerUserId) && q.perspective === 'TO_RECIPIENT'))
           )
-          .map((q) => client.models.QaMessage.update({ id: q.id, isArchived: true }))
-      );
+          .map((q) => client.models.QaMessage.update({ id: q.id, isArchived: true })),
+      ]);
 
       return {
         ok: true,
@@ -518,13 +514,13 @@ export const handler = async (event: AmplifyFunctionEvent) => {
     case 'getMyMatchDetails': {
       const groupId = String(args.groupId ?? '');
       const assignments = await listAll((nextToken) =>
-        client.models.Assignment.list({
-          filter: {
-            groupId: { eq: groupId },
-            giverUserId: { eq: callerSub },
-          },
-          nextToken,
-        })
+        client.models.Assignment.listAssignmentsByGroup(
+          { groupId },
+          {
+            filter: { giverUserId: { eq: callerSub } },
+            nextToken,
+          }
+        )
       );
       const mine = assignments[0];
       if (!mine) {
@@ -534,28 +530,28 @@ export const handler = async (event: AmplifyFunctionEvent) => {
         };
       }
 
-      const { data: receiver } = await client.models.Member.get({ id: mine.receiverMemberId });
+      const [{ data: receiver }, secrets, wishlistItems] = await Promise.all([
+        client.models.Member.get({ id: mine.receiverMemberId }),
+        listAll((nextToken) =>
+          client.models.MemberSecret.list({
+            filter: { memberId: { eq: mine.receiverMemberId } },
+            nextToken,
+          })
+        ),
+        listAll((nextToken) =>
+          client.models.WishlistItem.list({
+            filter: { memberId: { eq: mine.receiverMemberId } },
+            nextToken,
+          })
+        ),
+      ]);
+
       if (!receiver) {
         return {
           ok: false,
           wishlistItems: [],
         };
       }
-
-      const [secrets, wishlistItems] = await Promise.all([
-        listAll((nextToken) =>
-          client.models.MemberSecret.list({
-            filter: { memberId: { eq: receiver.id } },
-            nextToken,
-          })
-        ),
-        listAll((nextToken) =>
-          client.models.WishlistItem.list({
-            filter: { memberId: { eq: receiver.id } },
-            nextToken,
-          })
-        ),
-      ]);
 
       const secret = secrets[0];
       return {
@@ -635,34 +631,52 @@ export const handler = async (event: AmplifyFunctionEvent) => {
         targetMetaJson = rawMeta;
       }
 
-      const members = await listAll((nextToken) =>
-        client.models.Member.list({
-          filter: { groupId: { eq: groupId } },
-          nextToken,
-        })
+      const callerMembers = await listAll((nextToken) =>
+        client.models.Member.listMembersByGroup(
+          { groupId },
+          {
+            filter: { userId: { eq: callerSub } },
+            nextToken,
+          }
+        )
       );
-      const callerMember = members.find((m) => m.userId === callerSub);
+      const callerMember = callerMembers[0];
       if (!callerMember) throw new Error('FORBIDDEN: Not a member of this group.');
-
-      const assignments = await listAll((nextToken) =>
-        client.models.Assignment.list({
-          filter: { groupId: { eq: groupId } },
-          nextToken,
-        })
-      );
 
       let targetUserId: string | undefined;
       let targetPerspective: 'TO_RECIPIENT' | 'FROM_SANTA';
       let targetSenderRole: 'SANTA' | 'RECIPIENT';
 
       if (perspective === 'TO_RECIPIENT') {
-        const out = assignments.find((a) => a.giverUserId === callerSub);
-        targetUserId = members.find((m) => m.id === out?.receiverMemberId)?.userId;
+        const outAssignments = await listAll((nextToken) =>
+          client.models.Assignment.listAssignmentsByGroup(
+            { groupId },
+            {
+              filter: { giverUserId: { eq: callerSub } },
+              nextToken,
+            }
+          )
+        );
+        const out = outAssignments[0];
+        if (out?.receiverMemberId) {
+          const { data: receiverMember } = await client.models.Member.get({
+            id: out.receiverMemberId,
+          });
+          targetUserId = receiverMember?.userId;
+        }
         targetPerspective = 'FROM_SANTA';
         targetSenderRole = 'SANTA';
       } else {
-        const inc = assignments.find((a) => a.receiverMemberId === callerMember.id);
-        targetUserId = inc?.giverUserId;
+        const incAssignments = await listAll((nextToken) =>
+          client.models.Assignment.listAssignmentsByGroup(
+            { groupId },
+            {
+              filter: { receiverMemberId: { eq: callerMember.id } },
+              nextToken,
+            }
+          )
+        );
+        targetUserId = incAssignments[0]?.giverUserId;
         targetPerspective = 'TO_RECIPIENT';
         targetSenderRole = 'RECIPIENT';
       }
@@ -671,36 +685,42 @@ export const handler = async (event: AmplifyFunctionEvent) => {
         throw new Error('MATCH_NOT_FOUND: No active Secret Santa link for this thread.');
       }
 
-      const { data: myCopy, errors: err1 } = await client.models.QaMessage.create({
-        groupId,
-        viewerUserId: callerSub,
-        perspective,
-        senderRole: 'ME',
-        kind,
-        vibeTag,
-        pairKey,
-        metaJson: myMetaJson,
-        body,
-        isRead: true,
-        isArchived: false,
-      });
+      const [myRes, peerRes] = await Promise.all([
+        client.models.QaMessage.create({
+          groupId,
+          viewerUserId: callerSub,
+          perspective,
+          senderRole: 'ME',
+          kind,
+          vibeTag,
+          pairKey,
+          metaJson: myMetaJson,
+          body,
+          isRead: true,
+          isArchived: false,
+        }),
+        client.models.QaMessage.create({
+          groupId,
+          viewerUserId: targetUserId,
+          perspective: targetPerspective,
+          senderRole: targetSenderRole,
+          kind,
+          vibeTag,
+          pairKey,
+          metaJson: targetMetaJson,
+          body,
+          isRead: false,
+          isArchived: false,
+        }),
+      ]);
+
+      const { data: myCopy, errors: err1 } = myRes;
       if (err1?.length || !myCopy) {
         throw new Error(err1?.map((e) => e.message).join('; ') || 'FAILED_CREATE_QA');
       }
-
-      await client.models.QaMessage.create({
-        groupId,
-        viewerUserId: targetUserId,
-        perspective: targetPerspective,
-        senderRole: targetSenderRole,
-        kind,
-        vibeTag,
-        pairKey,
-        metaJson: targetMetaJson,
-        body,
-        isRead: false,
-        isArchived: false,
-      });
+      if (peerRes.errors?.length) {
+        throw new Error(peerRes.errors.map((e) => e.message).join('; '));
+      }
 
       return {
         ok: true,
@@ -744,13 +764,15 @@ export const handler = async (event: AmplifyFunctionEvent) => {
       }
 
       const siblings = await listAll((nextToken) =>
-        client.models.QaMessage.list({
-          filter: {
-            groupId: { eq: msg.groupId },
-            pairKey: { eq: msg.pairKey! },
-          },
-          nextToken,
-        })
+        client.models.QaMessage.listQaMessagesByGroup(
+          { groupId: msg.groupId },
+          {
+            filter: {
+              pairKey: { eq: msg.pairKey! },
+            },
+            nextToken,
+          }
+        )
       );
       const senderCopy = siblings.find((s) => s.id !== msg.id && s.senderRole === 'ME');
       if (!senderCopy?.metaJson) {
