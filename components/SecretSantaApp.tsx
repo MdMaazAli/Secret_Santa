@@ -1394,6 +1394,8 @@ export function SecretSantaApp() {
                   group={group}
                   activeCount={activeCount}
                   currentMember={currentMember}
+                  members={members}
+                  isDemoMode={isDemoMode}
                   match={currentMatch}
                   matchedMember={matchedMember}
                   pulse={currentPulse}

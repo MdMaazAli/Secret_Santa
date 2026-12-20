@@ -227,6 +227,15 @@ const schema = a
       pairs: a.ref('RevealPair').array(),
     }),
 
+    SantaRushEvent: a.customType({
+      groupId: a.id().required(),
+      kind: a.string().required(),
+      memberId: a.string().required(),
+      displayName: a.string().required(),
+      payloadJson: a.string().required(),
+      sentAtMs: a.float().required(),
+    }),
+
     // Custom Lambda-backed queries & mutations
     createExchangeGroup: a
       .mutation()
@@ -378,6 +387,29 @@ const schema = a
       .returns(a.ref('SimpleActionResult'))
       .authorization((allow) => [allow.authenticated()])
       .handler(a.handler.function(santaEngine)),
+
+    publishSantaRushEvent: a
+      .mutation()
+      .arguments({
+        groupId: a.id().required(),
+        kind: a.string().required(),
+        memberId: a.string().required(),
+        displayName: a.string().required(),
+        payloadJson: a.string().required(),
+        sentAtMs: a.float().required(),
+      })
+      .returns(a.ref('SantaRushEvent'))
+      .authorization((allow) => [allow.authenticated()])
+      .handler(a.handler.custom({ entry: './santaRushPub.js' })),
+
+    onSantaRushEvent: a
+      .subscription()
+      .for(a.ref('publishSantaRushEvent'))
+      .arguments({
+        groupId: a.id().required(),
+      })
+      .authorization((allow) => [allow.authenticated()])
+      .handler(a.handler.custom({ entry: './santaRushSub.js' })),
   })
   .authorization((allow) => [allow.resource(santaEngine)]);
 
